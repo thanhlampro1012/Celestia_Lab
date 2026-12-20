@@ -1,0 +1,2624 @@
+import './style.css';
+import { buildCommandPaletteItems as buildCommandItems } from './app/commandItems';
+import { collectDomRefs } from './app/domRefs';
+import { InspectorController } from './app/inspectorController';
+import { MissionsController } from './app/missionsController';
+import {
+  downloadSnapshotPng,
+  downloadTelemetryCsv,
+  renderBookmarksListUi
+} from './app/studioActions';
+import { SpaceAudioEngine } from './audio/spaceAudio';
+import {
+  applyDomTranslations,
+  getPresetLocalized,
+  loadSavedLocale,
+  saveLocale,
+  t,
+  type Locale
+} from './i18n/translations';
+import type {
+  BodyKind,
+  IntegratorMode,
+  SimulationConfig,
+  SimulationEventKind,
+  SymplecticScheme
+} from './physics/nbody';
+import { computeOrbitalElements } from './physics/orbitalElements';
+import { predictBodyTrajectory } from './physics/predictor';
+import { CELESTIA_PRESETS, type CelestialPreset } from './physics/presets';
+import { SimulationEngine } from './physics/simulationEngine';
+import {
+  CelestiaScene,
+  type RenderQualityTier,
+  type SpawnDragResult
+} from './render/scene';
+import { LabHistoryStack, SceneBookmarkStore, type LabStateMemento } from './state/historyStore';
+import {
+  parseLabSnapshot,
+  serializeLabSnapshot,
+  type LabVisualSettings,
+  type ParsedLabSnapshot
+} from './state/labSnapshot';
+import { decodeSystemFromHash, encodeSystemToHashDetailed } from './state/urlCodec';
+import { CommandPaletteController, type CommandPaletteItem } from './ui/commandPalette';
+import { ICONS, type IconName } from './ui/icons';
+import {
+  OnboardingTourController,
+  shouldAutoStartTour
+} from './ui/onboardingTour';
+import { EnergyTelemetryChart, type TelemetryChartMode } from './ui/telemetryChart';
+import { CanvasVideoRecorder } from './ui/videoRecorder';
+import { WorkspaceModeController } from './ui/workspaceMode';
+
+interface HrTemplate {
+  kind: BodyKind;
+  namePrefix: string;
+  mass: number;
+  radius: number;
+  color: string;
+}
+
+const HR_TEMPLATES: Record<string, HrTemplate> = {
+  rocky: { kind: 'planet', namePrefix: 'Terra', mass: 2.4, radius: 0.9, color: '#38bdf8' },
+  comet: { kind: 'planet', namePrefix: 'Comet', mass: 0.25, radius: 0.4, color: '#67e8f9' },
+  gas: { kind: 'planet', namePrefix: 'Jove', mass: 12.5, radius: 1.65, color: '#c084fc' },
+  'red-dwarf': { kind: 'star', namePrefix: 'Proxima', mass: 110, radius: 1.65, color: '#f97316' },
+  'blue-giant': { kind: 'star', namePrefix: 'Rigel', mass: 460, radius: 2.85, color: '#60a5fa' },
+  blackhole: { kind: 'blackhole', namePrefix: 'Singularity', mass: 720, radius: 3.0, color: '#fb923c' }
+};
+
+const dom = collectDomRefs();
+const {
+  appShellEl,
+  topBarEl,
+  viewport,
+  bottomHintEl,
+  presetListEl,
+  bodyListEl,
+  bodyListNoteEl,
+  sidebarEl,
+  toastEl,
+  btnModeToggle,
+  modeToggleLabel,
+  btnLangToggle,
+  langToggleLabel,
+  explorerBannerEl,
+  btnExplorerToPro,
+  metricTime,
+  metricBodies,
+  metricEnergy,
+  metricEngine,
+  metricFps,
+  mobileMetricBodies,
+  mobileMetricAlgo,
+  mobileMetricFps,
+  diagDriftEl,
+  diagVirialEl,
+  diagAngularEl,
+  energyChartCanvas,
+  orbitPreviewHud,
+  orbitPreviewStatus,
+  orbitPreviewMetrics,
+  recBadgeEl,
+  recTimerEl,
+  btnExitZen,
+  missionCardEl,
+  helpModalEl,
+  btnHelp,
+  btnCloseHelp,
+  btnRestartTour,
+  cmdModalEl,
+  cmdInputEl,
+  cmdListEl,
+  btnCmdPalette,
+  btnCmdSide,
+  btnPlay,
+  btnReverse,
+  btnReset,
+  btnUndo,
+  btnRedo,
+  btnExportCsv,
+  inputBookmarkName,
+  btnSaveBookmark,
+  bookmarkListEl,
+  labelQuality,
+  btnAutoOrbit,
+  btnAutoOrbitSide,
+  btnZen,
+  btnZenSide,
+  btnSnapshot,
+  btnSnapshotSide,
+  btnRecord,
+  btnRecordSide,
+  recordSideLabel,
+  btnHelpSide,
+  recordIconEl,
+  btnExportJson,
+  btnImportJson,
+  inputImportJson,
+  btnAudio,
+  audioIconEl,
+  audioLabelEl,
+  btnShare,
+  btnToggleSidebar,
+  btnSpawnMode,
+  btnClearFollow,
+  inputSpeed,
+  labelSpeed,
+  inputGravity,
+  labelGravity,
+  labelScheme,
+  labelIntegrator,
+  inputTheta,
+  labelTheta,
+  inputVolume,
+  labelVolume,
+  chkTrails,
+  chkCollisions,
+  chkRelativity,
+  chkGw,
+  chkTidal,
+  chkHabitable,
+  chkSynodic,
+  chkCoRotating,
+  chkVectors,
+  chkAsteroidBelt,
+  chkShaders,
+  chkPredict,
+  chkGravityWell,
+  chkOctree,
+  chkResonance,
+  inputSpawnMass,
+  labelSpawnMass,
+  inputSpawnRadius,
+  labelSpawnRadius,
+  inputSpawnColor,
+  schemeButtons,
+  integratorButtons,
+  spawnKindButtons,
+  hrButtons,
+  qualityButtons,
+  chartModeButtons
+} = dom;
+
+let currentLocale: Locale = loadSavedLocale();
+
+const workspaceMode = new WorkspaceModeController(
+  appShellEl,
+  btnModeToggle,
+  modeToggleLabel,
+  explorerBannerEl,
+  (mode) => {
+    workspaceMode.refreshTranslations(currentLocale);
+    if (mode === 'pro') {
+      requestAnimationFrame(() => energyChart.render());
+      showToast(t('mode.switchedToPro', currentLocale));
+    } else {
+      inspector.clearHohmannPreview();
+      showToast(t('mode.switchedToExplorer', currentLocale));
+    }
+  }
+);
+
+const onboardingTour = new OnboardingTourController(
+  {
+    cardEl: dom.tourCardEl,
+    ringEl: dom.tourRingEl,
+    stepCounterEl: dom.tourStepCounterEl,
+    titleEl: dom.tourTitleEl,
+    bodyEl: dom.tourBodyEl,
+    dotsEl: dom.tourDotsEl,
+    skipBtn: dom.tourSkipBtn,
+    backBtn: dom.tourBackBtn,
+    nextBtn: dom.tourNextBtn
+  },
+  () => currentLocale
+);
+
+// Gắn SVG icon sạch vào các slot
+const brandIconEl = document.getElementById('brand-icon');
+if (brandIconEl) brandIconEl.innerHTML = ICONS.orbit;
+document.querySelectorAll<HTMLElement>('[data-icon]').forEach((el) => {
+  const key = el.dataset.icon as IconName;
+  if (key && ICONS[key]) el.innerHTML = ICONS[key];
+});
+
+const audio = new SpaceAudioEngine();
+const energyChart = new EnergyTelemetryChart(energyChartCanvas);
+const videoRecorder = new CanvasVideoRecorder();
+const historyStack = new LabHistoryStack();
+const bookmarkStore = new SceneBookmarkStore();
+
+let activePresetId: string | null = CELESTIA_PRESETS[0].id;
+let activeSystemLabel = CELESTIA_PRESETS[0].name;
+let lastSharedSystem: ReturnType<typeof decodeSystemFromHash> = null;
+let lastImportedSnapshot: ParsedLabSnapshot | null = null;
+let isPlaying = true;
+let reverseTime = false;
+let autoOrbit = false;
+let zenMode = false;
+let timeScale = 1.0;
+let spawnMode = false;
+let spawnKind: BodyKind = 'planet';
+let spawnNamePrefix = 'Planet';
+let followingId: string | null = null;
+let customBodyCounter = 1;
+let toastTimer: number | null = null;
+let activeDrag: SpawnDragResult | null = null;
+let predictRafId: number | null = null;
+let mainRafId = 0;
+
+// Theo dõi nhiệm vụ Lab Missions
+const userSpawnedIds = new Set<string>();
+const recentEventKinds = new Set<SimulationEventKind>();
+let reverseYoshidaStableSec = 0;
+let userActionCount = 0;
+// Theo dõi vận tốc hướng tâm cũ để phát chuông "Music of the Spheres" đúng lúc hành tinh đi qua cận điểm
+const lastRadialSignByBody = new Map<string, number>();
+
+let pendingConfigPatch: Partial<SimulationConfig> | null = null;
+let configPatchRafId: number | null = null;
+
+// Fixed-Timestep Accumulator & sticky telemetry flags (bảo toàn chuẩn Symplectic & Time-Reversal!)
+const FIXED_STEP_DT = 0.032;
+let stepAccumulator = 0;
+let pendingDiagnostics = false;
+let pendingOctree = false;
+let lastFocusedBeforeModal: HTMLElement | null = null;
+
+// Lưu map preset card button để chỉ toggle .active không DOM thrash
+const presetButtons = new Map<string, HTMLButtonElement>();
+
+function isMobileViewport(): boolean {
+  return window.innerWidth <= 820;
+}
+
+function setSidebarCollapsed(collapsed: boolean): void {
+  sidebarEl.classList.toggle('collapsed', collapsed);
+  sidebarEl.inert = collapsed;
+  btnToggleSidebar.setAttribute('aria-expanded', String(!collapsed));
+  if (!collapsed) {
+    // Vẽ lại biểu đồ sắc nét sau khi mở sidebar trên mobile
+    requestAnimationFrame(() => energyChart.render());
+  }
+}
+
+if (isMobileViewport()) {
+  setSidebarCollapsed(true);
+}
+
+function isElementFocusable(el: HTMLElement | null): el is HTMLElement {
+  if (!el || !document.contains(el)) return false;
+  if (el.offsetParent === null || el.closest('.hidden') || el.closest('[inert]')) return false;
+  if (typeof getComputedStyle === 'function' && getComputedStyle(el).visibility === 'hidden') {
+    return false;
+  }
+  return true;
+}
+
+function formatBodyMass(mass: number): string {
+  if (mass < 0.1) return mass.toFixed(3);
+  if (mass < 1) return mass.toFixed(2);
+  return mass.toFixed(1);
+}
+
+function getCurrentVisualSettings(): LabVisualSettings {
+  return {
+    showGravityWell: chkGravityWell.checked,
+    showOctree: chkOctree.checked,
+    showHabitableZone: chkHabitable.checked,
+    showVectors: chkVectors.checked,
+    showLagrangeOverlay: chkSynodic.checked,
+    coRotatingFrame: chkCoRotating.checked,
+    showAsteroidBelt: chkAsteroidBelt.checked,
+    customShaders: chkShaders.checked,
+    qualityTier: scene.getQualityTier()
+  };
+}
+
+function applyVisualSettings(v?: LabVisualSettings): void {
+  if (!v) return;
+  if (typeof v.showGravityWell === 'boolean') {
+    chkGravityWell.checked = v.showGravityWell;
+    scene.setGravityWellEnabled(v.showGravityWell);
+  }
+  if (typeof v.showOctree === 'boolean') {
+    chkOctree.checked = v.showOctree;
+    scene.setShowOctree(v.showOctree);
+  }
+  if (typeof v.showHabitableZone === 'boolean') {
+    chkHabitable.checked = v.showHabitableZone;
+    scene.setShowHabitableZone(v.showHabitableZone);
+  }
+  if (typeof v.showVectors === 'boolean') {
+    chkVectors.checked = v.showVectors;
+    scene.setShowVectors(v.showVectors);
+  }
+  if (typeof v.showLagrangeOverlay === 'boolean') {
+    chkSynodic.checked = v.showLagrangeOverlay;
+    scene.setShowSynodicOverlay(v.showLagrangeOverlay);
+  }
+  if (typeof v.coRotatingFrame === 'boolean') {
+    chkCoRotating.checked = v.coRotatingFrame;
+    scene.setCoRotatingFrame(v.coRotatingFrame);
+  }
+  if (typeof v.showAsteroidBelt === 'boolean') {
+    chkAsteroidBelt.checked = v.showAsteroidBelt;
+    applyAsteroidBeltForPreset(activePresetId);
+  }
+  if (typeof v.customShaders === 'boolean') {
+    chkShaders.checked = v.customShaders;
+    scene.setCustomShadersEnabled(v.customShaders);
+  }
+  if (v.qualityTier) {
+    setQualityTierUi(v.qualityTier);
+  }
+}
+
+function updateUndoRedoButtons(): void {
+  btnUndo.disabled = !historyStack.canUndo();
+  btnRedo.disabled = !historyStack.canRedo();
+}
+
+function captureCurrentMemento(actionLabel: string): LabStateMemento {
+  return {
+    actionLabel,
+    label: activeSystemLabel,
+    presetId: activePresetId,
+    timeScale,
+    reverseTime,
+    config: { ...engine.config },
+    visuals: getCurrentVisualSettings(),
+    camera: scene.getCameraState(),
+    selectedBodyId: inspector.getSelectedBodyId(),
+    seeds: engine.getAllBodiesForExport(),
+    savedAt: Date.now()
+  };
+}
+
+function pushUndoSnapshot(actionLabel: string): void {
+  if (engine.isEngineLoading() || engine.getSnapshot().count === 0) return;
+  historyStack.push(captureCurrentMemento(actionLabel));
+  updateUndoRedoButtons();
+}
+
+function restoreMemento(m: LabStateMemento, prefix: string): void {
+  loadCustomSeedsSystem(m.seeds, m.config, m.label, {
+    timeScale: m.timeScale,
+    reverseTime: m.reverseTime,
+    visuals: m.visuals,
+    camera: m.camera,
+    presetId: m.presetId,
+    preserveImportState: true
+  });
+  if (m.selectedBodyId && engine.getBodyById(m.selectedBodyId)) {
+    inspector.selectBody(m.selectedBodyId);
+  }
+  updateUndoRedoButtons();
+  showToast(`${prefix}: ${m.actionLabel}`);
+}
+
+function cancelPendingInteractions(): void {
+  inspector.cancelPendingPatches();
+  if (configPatchRafId !== null) {
+    cancelAnimationFrame(configPatchRafId);
+    configPatchRafId = null;
+  }
+  pendingConfigPatch = null;
+  if (predictRafId !== null) {
+    cancelAnimationFrame(predictRafId);
+    predictRafId = null;
+  }
+  activeDrag = null;
+  inspector.clearHohmannPreview();
+  hideOrbitPreviewHud();
+}
+
+function applyAsteroidBeltForPreset(presetId: string | null): void {
+  if (!chkAsteroidBelt.checked) {
+    scene.setShowAsteroidBelt(false);
+    return;
+  }
+  if (presetId === 'solar-mini') {
+    scene.setShowAsteroidBelt(true, 22.0, 27.5);
+  } else if (presetId === 'lagrange-trojans') {
+    scene.setShowAsteroidBelt(true, 24.5, 31.0);
+  } else if (presetId === 'accretion-disk' || presetId === 'black-hole-system') {
+    scene.setShowAsteroidBelt(true, 11.5, 22.0);
+  } else if (presetId === null) {
+    const snap = engine.getSnapshot();
+    scene.setShowAsteroidBelt(snap.count > 0 && snap.count <= 100, 22.0, 28.0);
+  } else {
+    // Tắt vành đai ở các cảnh thuần toán học / LIGO / Thiên hà để giữ cảnh rõ ràng
+    scene.setShowAsteroidBelt(false);
+  }
+}
+
+function setQualityTierUi(tier: RenderQualityTier): void {
+  scene.setQualityTier(tier);
+  for (const btn of qualityButtons) {
+    const active = btn.dataset.quality === tier;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', String(active));
+  }
+  const tel = scene.getRenderTelemetry();
+  const labelMap: Record<RenderQualityTier, string> = {
+    eco: 'Eco',
+    balanced: 'Balanced',
+    ultra: 'Ultra'
+  };
+  labelQuality.textContent = `${labelMap[tier]} • ${Math.round(tel.resolutionScale * 100)}%`;
+}
+
+function setChartModeUi(mode: TelemetryChartMode): void {
+  energyChart.setMode(mode);
+  for (const btn of chartModeButtons) {
+    const active = btn.dataset.chartMode === mode;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', String(active));
+  }
+}
+
+function renderBookmarksList(): void {
+  renderBookmarksListUi({
+    bookmarkListEl,
+    bookmarkStore,
+    getLocale: () => currentLocale,
+    onLoad: (id, name) => {
+      const parsed = bookmarkStore.parseEntry(id);
+      if (!parsed) {
+        showToast(t('toast.importInvalid', currentLocale));
+        return;
+      }
+      pushUndoSnapshot(`Bookmark "${name}"`);
+      lastSharedSystem = null;
+      lastImportedSnapshot = parsed;
+      if (window.location.hash.startsWith('#sys=')) {
+        safeReplaceHistory(window.location.pathname + window.location.search);
+      }
+      loadCustomSeedsSystem(parsed.seeds, parsed.config, parsed.label, {
+        timeScale: parsed.timeScale,
+        reverseTime: parsed.reverseTime,
+        visuals: parsed.visuals,
+        camera: parsed.camera,
+        preserveImportState: true
+      });
+      showToast(t('toast.bmLoaded', currentLocale, { name }));
+    },
+    onRemoved: () => {
+      showToast(t('toast.bmDeleted', currentLocale));
+    }
+  });
+}
+
+function showToast(message: string): void {
+  toastEl.textContent = message;
+  toastEl.classList.add('visible');
+  if (toastTimer) window.clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(() => toastEl.classList.remove('visible'), 3000);
+}
+
+function safeReplaceHistory(url: string): void {
+  try {
+    window.history.replaceState(null, '', url);
+  } catch {
+    // Bỏ qua trong môi trường iframe sandbox hoặc file://
+  }
+}
+
+const scene = new CelestiaScene(viewport, {
+  onSpawnDragUpdate: (drag) => {
+    activeDrag = drag;
+    if (!drag) {
+      if (predictRafId !== null) {
+        cancelAnimationFrame(predictRafId);
+        predictRafId = null;
+      }
+      hideOrbitPreviewHud();
+      return;
+    }
+    if (predictRafId === null) {
+      predictRafId = requestAnimationFrame(() => {
+        predictRafId = null;
+        updatePredictedOrbitVisual();
+      });
+    }
+  },
+  onSpawnComplete: (drag) => {
+    activeDrag = null;
+    hideOrbitPreviewHud();
+    pushUndoSnapshot('Phóng thiên thể mới');
+    userActionCount++;
+    const mass = Number(inputSpawnMass.value);
+    const radius = Number(inputSpawnRadius.value);
+    const color = inputSpawnColor.value;
+    const name = `${spawnNamePrefix}-${customBodyCounter++}`;
+    const speed = Math.hypot(drag.velocity.x, drag.velocity.y, drag.velocity.z);
+    const customId = `body_user_${Date.now()}_${customBodyCounter}`;
+    userSpawnedIds.add(customId);
+
+    engine.addBody(
+      {
+        id: customId,
+        name,
+        mass,
+        radius,
+        color,
+        isStar: spawnKind === 'star',
+        isBlackHole: spawnKind === 'blackhole',
+        position: drag.position,
+        velocity: drag.velocity
+      },
+      chkOctree.checked,
+      chkVectors.checked
+    );
+
+    audio.playLaunch(speed, spawnKind === 'blackhole');
+    showToast(`Đã phóng ${name} (m=${formatBodyMass(mass)}, v=${speed.toFixed(2)})`);
+  },
+  onBodySelect: (bodyId) => {
+    // Nếu đang ở Zen Mode mà click vào thiên thể 3D, tự thoát Zen để không mở Inspector tàng hình
+    if (bodyId && zenMode) {
+      setZenMode(false);
+    }
+    inspector.selectBody(bodyId);
+  },
+  onContextLost: (lost) => {
+    showToast(
+      lost
+        ? 'Kết nối WebGL tạm gián đoạn — đang chờ trình duyệt khôi phục GPU...'
+        : 'Đã khôi phục kết nối WebGL!'
+    );
+  }
+});
+
+const engine = new SimulationEngine(undefined, {
+  onCollisions: (events) => {
+    for (const evt of events) {
+      const kind = evt.kind ?? 'collision';
+      recentEventKinds.add(kind);
+      scene.spawnCollisionBurst(evt);
+      const pan = scene.projectWorldToStereoPan(evt.position);
+      audio.playEventSound(kind, evt.impactEnergy, pan, Boolean(evt.createdStar));
+      if (kind === 'tidal') {
+        showToast('Xé toạc Thủy triều (TDE)! Thiên thể đã vượt Giới hạn Roche.');
+      } else if (kind === 'merger') {
+        showToast('Sáp nhập Hố đen (LIGO Merger Chirp)! Sóng hấp dẫn lan tỏa khắp lưới không-thời gian!');
+      }
+    }
+  },
+  onStructureChanged: () => {
+    if (followingId && !engine.getBodyById(followingId)) {
+      followingId = null;
+      scene.setFollowBody(null);
+    }
+    renderBodyList();
+    inspector.syncFields(false);
+    inspector.updateKeplerianAnd3D();
+    inspector.refreshHohmannTargets();
+  },
+  onDiagnostics: (diag, reason) => {
+    const snap = engine.getSnapshot();
+    const gw = snap.gwTelemetry;
+    let phaseR: number | null = null;
+    let phaseVr: number | null = null;
+    const selId = inspector.getSelectedBodyId();
+    if (selId) {
+      const selIdx = engine.getBodyIndexById(selId);
+      if (selIdx !== -1 && snap.count >= 2 && snap.count <= 120) {
+        const elem = computeOrbitalElements(selIdx, snap, engine.config.G, engine.config.softening);
+        if (elem) {
+          const sel3 = selIdx * 3;
+          const pIdx = engine.getBodyIndexById(elem.primaryId);
+          if (pIdx !== -1) {
+            const p3 = pIdx * 3;
+            const rx = snap.positions[sel3] - snap.positions[p3];
+            const ry = snap.positions[sel3 + 1] - snap.positions[p3 + 1];
+            const rz = snap.positions[sel3 + 2] - snap.positions[p3 + 2];
+            const vx = snap.velocities[sel3] - snap.velocities[p3];
+            const vy = snap.velocities[sel3 + 1] - snap.velocities[p3 + 1];
+            const vz = snap.velocities[sel3 + 2] - snap.velocities[p3 + 2];
+            const r = Math.hypot(rx, ry, rz) || 1;
+            phaseR = r;
+            phaseVr = (rx * vx + ry * vy + rz * vz) / r;
+          }
+        }
+      }
+    }
+
+    if (reason === 'step' || reason === 'load') {
+      energyChart.push({
+        time: snap.elapsedTime,
+        total: diag.totalEnergy,
+        kinetic: diag.kineticEnergy,
+        potential: diag.potentialEnergy,
+        gwPlus: gw?.strainPlus ?? 0,
+        gwCross: gw?.strainCross ?? 0,
+        gwFreq: gw?.frequency ?? 0,
+        phaseR,
+        phaseVr
+      });
+    }
+    const absDrift = Math.abs(diag.energyDriftPct);
+    diagDriftEl.textContent = `${diag.energyDriftPct >= 0 ? '+' : ''}${diag.energyDriftPct.toFixed(3)}%`;
+    diagDriftEl.className = absDrift < 0.1 ? 'good' : absDrift < 1.0 ? 'warn' : 'bad';
+    diagVirialEl.textContent = diag.virialRatio.toFixed(2);
+    const gpuTel = scene.getRenderTelemetry();
+    const gwAmp = gw?.amplitude ?? 0;
+    diagAngularEl.textContent =
+      gwAmp >= 0.05 ? `h=${gwAmp.toFixed(2)} • ${gpuTel.drawCalls}DC` : `${gpuTel.drawCalls} DC`;
+  },
+  onError: (msg) => {
+    showToast(`Cảnh báo động cơ vật lý: ${msg}`);
+  }
+});
+
+const missions = new MissionsController(
+  {
+    btnMissions: dom.btnMissions,
+    missionCountBadge: dom.missionCountBadge,
+    missionCardEl: dom.missionCardEl,
+    btnCloseMissions: dom.btnCloseMissions,
+    btnResetMissions: dom.btnResetMissions,
+    missionTabsEl: dom.missionTabsEl,
+    missionTabPanelEl: dom.missionTabPanelEl,
+    missionActiveTitle: dom.missionActiveTitle,
+    missionActiveBadge: dom.missionActiveBadge,
+    missionActiveMedal: dom.missionActiveMedal,
+    missionActiveGoal: dom.missionActiveGoal,
+    missionBarWrap: dom.missionBarWrap,
+    missionBarFill: dom.missionBarFill,
+    missionActiveStatus: dom.missionActiveStatus,
+    missionActiveHint: dom.missionActiveHint,
+    btnMissionPreset: dom.btnMissionPreset
+  },
+  {
+    getLocale: () => currentLocale,
+    isElementFocusable,
+    isZenMode: () => zenMode,
+    exitZenMode: () => setZenMode(false),
+    isMobileViewport,
+    isSidebarOpen: () => !sidebarEl.classList.contains('collapsed'),
+    collapseSidebar: () => setSidebarCollapsed(true),
+    hasSelectedBody: () => inspector.getSelectedBodyId() !== null,
+    clearSelectedBody: () => inspector.selectBody(null),
+    ensureProModeForMission: () => {
+      if (workspaceMode.getMode() !== 'pro') {
+        workspaceMode.setMode('pro');
+        showToast(t('mission.autoProToast', currentLocale));
+      }
+    },
+    loadRecommendedPreset: (presetId, missionId) => {
+      loadPreset(presetId);
+      if (missionId === 'habitable-engineer') {
+        chkHabitable.checked = true;
+        scene.setShowHabitableZone(true);
+      }
+    },
+    onUserAction: () => {
+      userActionCount++;
+    },
+    onResetTracking: () => {
+      reverseYoshidaStableSec = 0;
+      recentEventKinds.clear();
+    },
+    showToast,
+    requestEvaluate: () => evaluateLabMissions()
+  }
+);
+
+const inspector = new InspectorController(
+  {
+    inspectorEl: dom.inspectorEl,
+    inspDotEl: dom.inspDotEl,
+    inspTitleEl: dom.inspTitleEl,
+    inspLiveMetaEl: dom.inspLiveMetaEl,
+    inspCloseBtn: dom.inspCloseBtn,
+    inspKeplerBox: dom.inspKeplerBox,
+    inspKeplerPrimary: dom.inspKeplerPrimary,
+    inspKeplerType: dom.inspKeplerType,
+    inspKA: dom.inspKA,
+    inspKE: dom.inspKE,
+    inspKI: dom.inspKI,
+    inspKT: dom.inspKT,
+    inspKAp: dom.inspKAp,
+    inspKHill: dom.inspKHill,
+    inspHohmannBox: dom.inspHohmannBox,
+    inspHohmannTarget: dom.inspHohmannTarget,
+    inspHohmannSummary: dom.inspHohmannSummary,
+    inspHohmannPreviewBtn: dom.inspHohmannPreviewBtn,
+    inspHohmannBurnBtn: dom.inspHohmannBurnBtn,
+    inspNameInput: dom.inspNameInput,
+    inspColorInput: dom.inspColorInput,
+    inspMassInput: dom.inspMassInput,
+    inspMassLabel: dom.inspMassLabel,
+    inspRadiusInput: dom.inspRadiusInput,
+    inspRadiusLabel: dom.inspRadiusLabel,
+    inspBrakeBtn: dom.inspBrakeBtn,
+    inspCircularBtn: dom.inspCircularBtn,
+    inspBoostBtn: dom.inspBoostBtn,
+    inspFollowBtn: dom.inspFollowBtn,
+    inspFollowLabel: dom.inspFollowLabel,
+    inspSupernovaBtn: dom.inspSupernovaBtn,
+    inspCollapseBtn: dom.inspCollapseBtn,
+    inspDeleteBtn: dom.inspDeleteBtn
+  },
+  engine,
+  scene,
+  {
+    getLocale: () => currentLocale,
+    formatBodyMass,
+    isOctreeChecked: () => chkOctree.checked,
+    isVectorsChecked: () => chkVectors.checked,
+    isFollowingId: (id) => followingId === id,
+    onToggleFollow: (id) => {
+      followingId = followingId === id ? null : id;
+      scene.setFollowBody(followingId);
+      renderBodyList();
+      inspector.syncFields(false);
+    },
+    onClearFollowIfMatches: (id) => {
+      if (followingId === id) {
+        followingId = null;
+        scene.setFollowBody(null);
+      }
+    },
+    onBodySelectionChanged: () => renderBodyList(),
+    onRestoreFocusAfterClose: () => {
+      const fallbackBtn = isElementFocusable(btnToggleSidebar) ? btnToggleSidebar : btnPlay;
+      if (isElementFocusable(fallbackBtn)) fallbackBtn.focus();
+    },
+    onMobileCollapseSidebarIfOpen: () => {
+      if (isMobileViewport() && !sidebarEl.classList.contains('collapsed')) {
+        setSidebarCollapsed(true);
+      }
+    },
+    onMobileCloseMissionsIfOpen: () => {
+      if (missions.isOpen() && (isMobileViewport() || window.innerHeight <= 880)) {
+        missions.toggle(false);
+      }
+    },
+    pushUndoSnapshot,
+    onUserAction: () => {
+      userActionCount++;
+    },
+    onPlayBurnSound: (dvMag) => audio.playLaunch(dvMag * 2.2, false),
+    showToast
+  }
+);
+
+function evaluateLabMissions(): void {
+  if (engine.isEngineLoading()) return;
+  missions.evaluate({
+    snapshot: engine.getSnapshot(),
+    config: engine.config,
+    habitableZone: scene.getCurrentHabitableZone(),
+    reverseTime,
+    isPlaying,
+    userSpawnedIds,
+    recentEventKinds,
+    reverseYoshidaStableSec,
+    userActionCount
+  });
+}
+
+function hideOrbitPreviewHud(): void {
+  orbitPreviewHud.classList.remove('visible', 'escape', 'collision');
+  orbitPreviewHud.setAttribute('aria-hidden', 'true');
+  scene.setPredictedOrbit(null, Number(inputSpawnRadius.value), inputSpawnColor.value);
+}
+
+function updatePredictedOrbitVisual(): void {
+  if (!activeDrag) {
+    hideOrbitPreviewHud();
+    return;
+  }
+
+  const mass = Number(inputSpawnMass.value);
+  const radius = Number(inputSpawnRadius.value);
+  const color = spawnKind === 'blackhole' ? '#fb923c' : inputSpawnColor.value;
+
+  if (!chkPredict.checked) {
+    scene.setPredictedOrbit(null, radius, color);
+    const v = Math.hypot(activeDrag.velocity.x, activeDrag.velocity.y, activeDrag.velocity.z);
+    orbitPreviewHud.classList.remove('escape', 'collision');
+    orbitPreviewHud.classList.add('visible');
+    orbitPreviewHud.setAttribute('aria-hidden', 'false');
+    orbitPreviewStatus.textContent = 'Đang kéo phóng (Dự đoán đang tắt)';
+    orbitPreviewMetrics.textContent = `v = ${v.toFixed(2)}`;
+    return;
+  }
+
+  const predicted = predictBodyTrajectory(
+    engine.getPredictorSnapshots(),
+    {
+      mass,
+      radius,
+      isBlackHole: spawnKind === 'blackhole',
+      position: activeDrag.position,
+      velocity: activeDrag.velocity
+    },
+    {
+      G: engine.config.G,
+      softening: engine.config.softening,
+      steps: 80,
+      stepDt: 0.12,
+      substeps: 2,
+      enableCollisions: engine.config.enableCollisions,
+      enableRelativity: engine.config.enableRelativity,
+      enableTidalDisruption: engine.config.enableTidalDisruption,
+      symplecticScheme: engine.config.symplecticScheme,
+      theta: engine.config.theta
+    }
+  );
+
+  scene.setPredictedOrbit(predicted, radius, color);
+
+  orbitPreviewHud.classList.remove('escape', 'collision');
+  orbitPreviewHud.classList.add('visible');
+  orbitPreviewHud.setAttribute('aria-hidden', 'false');
+
+  if (predicted.classification === 'collision') {
+    orbitPreviewHud.classList.add('collision');
+    orbitPreviewStatus.textContent = `Nguy cơ va chạm: ${predicted.collisionBodyName ?? 'Thiên thể'}`;
+  } else if (predicted.rocheWarning) {
+    orbitPreviewHud.classList.add('collision');
+    orbitPreviewStatus.textContent = `Cảnh báo Roche TDE gần ${predicted.rocheBodyName ?? 'Hố đen'}!`;
+  } else if (predicted.classification === 'escape') {
+    orbitPreviewHud.classList.add('escape');
+    orbitPreviewStatus.textContent = 'Quỹ đạo thoát ly (Escape • 80 bước)';
+  } else {
+    orbitPreviewStatus.textContent = 'Quỹ đạo bị bắt giữ (Bound • 80 bước)';
+  }
+
+  // Hiển thị vận tốc tương đối đồng nhất hệ quy chiếu với v_esc (không còn nghịch lý!)
+  orbitPreviewMetrics.textContent = `v_rel = ${predicted.relativeLaunchSpeed.toFixed(2)} | v_esc = ${predicted.escapeSpeed.toFixed(2)}`;
+}
+
+function updateSchemeButtonsUi(scheme: SymplecticScheme): void {
+  labelScheme.textContent =
+    currentLocale === 'en'
+      ? scheme === 'yoshida4'
+        ? 'Yoshida (4th)'
+        : 'Verlet (2nd)'
+      : scheme === 'yoshida4'
+        ? 'Yoshida (Bậc 4)'
+        : 'Verlet (Bậc 2)';
+  for (const btn of schemeButtons) {
+    const active = btn.dataset.scheme === scheme;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', String(active));
+  }
+}
+
+function updateIntegratorButtonsUi(mode: IntegratorMode): void {
+  const labelMap: Record<IntegratorMode, string> = {
+    auto: currentLocale === 'en' ? 'Auto' : 'Tự động',
+    direct: 'Direct O(N²)',
+    'barnes-hut': 'Barnes-Hut'
+  };
+  labelIntegrator.textContent = labelMap[mode];
+  for (const btn of integratorButtons) {
+    const active = btn.dataset.integrator === mode;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', String(active));
+  }
+}
+
+function updatePresetActiveState(): void {
+  for (const [id, btn] of presetButtons.entries()) {
+    const active = id === activePresetId;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', String(active));
+  }
+}
+
+function initPresetListOnce(): void {
+  presetListEl.replaceChildren();
+  presetButtons.clear();
+  for (const preset of CELESTIA_PRESETS) {
+    const loc = getPresetLocalized(preset, currentLocale);
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'preset-card';
+    btn.setAttribute('aria-pressed', 'false');
+
+    const top = document.createElement('div');
+    top.className = 'preset-top';
+    const nameSpan = document.createElement('span');
+    nameSpan.className = 'preset-name';
+    nameSpan.textContent = loc.name;
+    const tagSpan = document.createElement('span');
+    tagSpan.className = 'preset-tag';
+    tagSpan.textContent = loc.tag;
+    top.append(nameSpan, tagSpan);
+
+    const desc = document.createElement('p');
+    desc.className = 'preset-desc';
+    desc.textContent = loc.description;
+
+    btn.append(top, desc);
+    btn.addEventListener('click', () => loadPreset(preset.id));
+    presetListEl.appendChild(btn);
+    presetButtons.set(preset.id, btn);
+  }
+}
+
+function refreshPresetListTranslations(): void {
+  for (const preset of CELESTIA_PRESETS) {
+    const btn = presetButtons.get(preset.id);
+    if (!btn) continue;
+    const loc = getPresetLocalized(preset, currentLocale);
+    const nameEl = btn.querySelector('.preset-name');
+    const tagEl = btn.querySelector('.preset-tag');
+    const descEl = btn.querySelector('.preset-desc');
+    if (nameEl) nameEl.textContent = loc.name;
+    if (tagEl) tagEl.textContent = loc.tag;
+    if (descEl) descEl.textContent = loc.description;
+  }
+}
+
+function applyCameraForPreset(preset: CelestialPreset): void {
+  if (preset.recommendedCamera) {
+    scene.setCameraView(preset.recommendedCamera.position, preset.recommendedCamera.target);
+  } else {
+    scene.resetCamera();
+  }
+}
+
+function loadPreset(presetId: string): void {
+  cancelPendingInteractions();
+  const preset = CELESTIA_PRESETS.find((p) => p.id === presetId) ?? CELESTIA_PRESETS[0];
+  activePresetId = preset.id;
+  activeSystemLabel = preset.name;
+  lastSharedSystem = null;
+  lastImportedSnapshot = null;
+  lastRadialSignByBody.clear();
+  if (window.location.hash.startsWith('#sys=')) {
+    safeReplaceHistory(window.location.pathname + window.location.search);
+  }
+
+  const softening = preset.defaultSoftening ?? 0.18;
+  const enableCollisions = preset.defaultCollisions ?? true;
+  const enableTrails = preset.defaultTrails ?? true;
+  const enableRelativity = preset.defaultRelativity ?? false;
+  const enableGravitationalWaves = preset.defaultGravitationalWaves ?? false;
+  const enableTidalDisruption = preset.defaultTidalDisruption ?? false;
+  const scheme: SymplecticScheme = preset.recommendedScheme ?? 'verlet';
+  const speed = preset.recommendedSpeed ?? 1.0;
+
+  reverseTime = false;
+  reverseYoshidaStableSec = 0;
+  stepAccumulator = 0;
+  userSpawnedIds.clear();
+  recentEventKinds.clear();
+  updateReverseButton();
+
+  timeScale = speed;
+  inputSpeed.value = String(speed);
+  labelSpeed.textContent = `${speed.toFixed(1)}x`;
+
+  inputGravity.value = String(preset.defaultG);
+  labelGravity.textContent = preset.defaultG.toFixed(2);
+  scene.setGravityConstant(preset.defaultG);
+
+  inputTheta.value = '0.65';
+  labelTheta.textContent = '0.65';
+
+  chkCollisions.checked = enableCollisions;
+  chkTrails.checked = enableTrails;
+  chkRelativity.checked = enableRelativity;
+  chkGw.checked = enableGravitationalWaves;
+  chkTidal.checked = enableTidalDisruption;
+  scene.setShowTrails(enableTrails);
+  updateSchemeButtonsUi(scheme);
+  updateIntegratorButtonsUi('auto');
+
+  // Tự động bật biểu đồ Sóng GW khi mở preset LIGO Merger để quan sát tức thì!
+  if (preset.id === 'binary-black-hole-merger') {
+    setChartModeUi('gw');
+    chkGravityWell.checked = true;
+    scene.setGravityWellEnabled(true);
+  } else if (energyChart.getMode() === 'gw') {
+    setChartModeUi('energy');
+  }
+
+  // Reset lớp Synodic & Camera Đồng Quay theo preset mới (tránh kẹt góc xoay khi chuyển sang Thiên Hà / Số 8)
+  chkSynodic.checked = preset.id === 'lagrange-trojans';
+  scene.setShowSynodicOverlay(chkSynodic.checked);
+  chkCoRotating.checked = false;
+  scene.setCoRotatingFrame(false);
+
+  followingId = null;
+  scene.setFollowBody(null);
+  inspector.resetForNewSystem();
+  scene.clearTransientEffects();
+  applyCameraForPreset(preset);
+  energyChart.clear();
+  applyAsteroidBeltForPreset(preset.id);
+
+  engine.loadSeeds(
+    preset.bodies(),
+    {
+      G: preset.defaultG,
+      softening,
+      theta: 0.65,
+      integratorMode: 'auto',
+      symplecticScheme: scheme,
+      enableCollisions,
+      enableTrails,
+      enableRelativity,
+      enableGravitationalWaves,
+      enableTidalDisruption
+    },
+    chkOctree.checked,
+    chkVectors.checked
+  );
+
+  updatePresetActiveState();
+  const locPreset = getPresetLocalized(preset, currentLocale);
+  showToast(
+    currentLocale === 'en'
+      ? `Loaded preset: ${locPreset.name}`
+      : `Đã nạp kịch bản: ${locPreset.name}`
+  );
+}
+
+function loadCustomSeedsSystem(
+  seeds: NonNullable<ReturnType<typeof decodeSystemFromHash>>['seeds'],
+  cfg: Partial<SimulationConfig>,
+  label: string,
+  opts?: {
+    timeScale?: number;
+    reverseTime?: boolean;
+    visuals?: LabVisualSettings;
+    presetId?: string | null;
+    preserveImportState?: boolean;
+    camera?: {
+      position: { x: number; y: number; z: number };
+      target: { x: number; y: number; z: number };
+    };
+  }
+): void {
+  cancelPendingInteractions();
+  activePresetId = opts?.presetId ?? null;
+  activeSystemLabel = label;
+  if (!opts?.preserveImportState) {
+    lastImportedSnapshot = null;
+  }
+  lastRadialSignByBody.clear();
+  reverseTime = Boolean(opts?.reverseTime);
+  reverseYoshidaStableSec = 0;
+  stepAccumulator = 0;
+  userSpawnedIds.clear();
+  recentEventKinds.clear();
+  updateReverseButton();
+
+  // Reset toàn bộ về default chuẩn trước khi áp patch để tránh rò rỉ config từ preset cũ!
+  const fullConfig: Partial<SimulationConfig> = {
+    G: cfg.G ?? 1.0,
+    softening: cfg.softening ?? 0.18,
+    theta: cfg.theta ?? 0.65,
+    integratorMode: cfg.integratorMode ?? 'auto',
+    symplecticScheme: cfg.symplecticScheme ?? 'verlet',
+    enableCollisions: cfg.enableCollisions ?? true,
+    enableTrails: cfg.enableTrails ?? true,
+    enableRelativity: cfg.enableRelativity ?? false,
+    enableGravitationalWaves: cfg.enableGravitationalWaves ?? false,
+    enableTidalDisruption: cfg.enableTidalDisruption ?? false
+  };
+
+  const nextSpeed = opts?.timeScale ?? 1.0;
+  timeScale = nextSpeed;
+  inputSpeed.value = String(nextSpeed);
+  labelSpeed.textContent = `${nextSpeed.toFixed(1)}x`;
+
+  inputGravity.value = String(fullConfig.G);
+  labelGravity.textContent = (fullConfig.G ?? 1.0).toFixed(2);
+  scene.setGravityConstant(fullConfig.G ?? 1.0);
+
+  inputTheta.value = String(fullConfig.theta);
+  labelTheta.textContent = (fullConfig.theta ?? 0.65).toFixed(2);
+
+  chkCollisions.checked = Boolean(fullConfig.enableCollisions);
+  chkTrails.checked = Boolean(fullConfig.enableTrails);
+  chkRelativity.checked = Boolean(fullConfig.enableRelativity);
+  chkGw.checked = Boolean(fullConfig.enableGravitationalWaves);
+  chkTidal.checked = Boolean(fullConfig.enableTidalDisruption);
+  scene.setShowTrails(Boolean(fullConfig.enableTrails));
+
+  if (opts?.visuals) {
+    applyVisualSettings(opts.visuals);
+  }
+
+  updateIntegratorButtonsUi(fullConfig.integratorMode ?? 'auto');
+  updateSchemeButtonsUi(fullConfig.symplecticScheme ?? 'verlet');
+
+  followingId = null;
+  scene.setFollowBody(null);
+  inspector.resetForNewSystem();
+  scene.clearTransientEffects();
+  if (opts?.camera) {
+    scene.setCameraView(opts.camera.position, opts.camera.target);
+  } else {
+    scene.resetCamera();
+  }
+  energyChart.clear();
+  applyAsteroidBeltForPreset(activePresetId);
+
+  engine.loadSeeds(seeds, fullConfig, chkOctree.checked, chkVectors.checked);
+  updatePresetActiveState();
+}
+
+function loadSharedSystem(decoded: NonNullable<ReturnType<typeof decodeSystemFromHash>>): void {
+  lastSharedSystem = decoded;
+  loadCustomSeedsSystem(decoded.seeds, decoded, 'Hệ chia sẻ từ URL');
+  showToast('Đã tải hệ hành tinh từ đường dẫn chia sẻ!');
+}
+
+function renderBodyList(): void {
+  const snap = engine.getSnapshot();
+  const displayLimit = 40;
+  const entries = engine.getTopBodiesForList(displayLimit);
+
+  if (snap.count > displayLimit) {
+    bodyListNoteEl.textContent = t('side.bodiesNote', currentLocale, {
+      shown: entries.length,
+      total: snap.count.toLocaleString(currentLocale === 'en' ? 'en-US' : 'vi-VN')
+    });
+    bodyListNoteEl.classList.remove('hidden');
+  } else {
+    bodyListNoteEl.classList.add('hidden');
+  }
+
+  const frag = document.createDocumentFragment();
+  for (const body of entries) {
+    const li = document.createElement('li');
+    const cls = ['body-item'];
+    if (followingId === body.id) cls.push('following');
+    if (inspector.getSelectedBodyId() === body.id) cls.push('selected');
+    li.className = cls.join(' ');
+    li.dataset.bodyId = body.id;
+
+    // Dùng nút <button> semantic để người dùng bàn phím có thể mở Body Inspector bằng Tab + Enter/Space
+    const selectBtn = document.createElement('button');
+    selectBtn.type = 'button';
+    selectBtn.className = 'body-select-btn';
+    selectBtn.dataset.action = 'select';
+    selectBtn.dataset.bodyId = body.id;
+    selectBtn.setAttribute('aria-pressed', String(inspector.getSelectedBodyId() === body.id));
+
+    const dot = document.createElement('span');
+    dot.className = `body-dot ${body.isBlackHole ? 'blackhole' : ''}`;
+    dot.style.backgroundColor = body.color;
+
+    const info = document.createElement('span');
+    info.className = 'body-info';
+
+    const nameRow = document.createElement('span');
+    nameRow.className = 'body-name-row';
+    const nameSpan = document.createElement('span');
+    nameSpan.className = 'body-name';
+    nameSpan.textContent = body.name;
+    nameRow.appendChild(nameSpan);
+
+    if (body.isBlackHole || body.isStar) {
+      const badge = document.createElement('span');
+      badge.className = `body-badge ${body.isBlackHole ? 'bh' : 'star'}`;
+      badge.textContent = body.isBlackHole ? 'Hố đen' : 'Sao';
+      nameRow.appendChild(badge);
+    }
+
+    const metaSpan = document.createElement('span');
+    metaSpan.className = 'body-meta';
+    metaSpan.dataset.metaFor = body.id;
+    metaSpan.textContent = `m=${formatBodyMass(body.mass)} • r=${body.radius.toFixed(2)} • v=${body.speed.toFixed(1)}`;
+
+    info.append(nameRow, metaSpan);
+    selectBtn.append(dot, info);
+
+    const actions = document.createElement('div');
+    actions.className = 'body-actions';
+
+    const followBtn = document.createElement('button');
+    followBtn.type = 'button';
+    followBtn.className = `mini-btn ${followingId === body.id ? 'active' : ''}`;
+    followBtn.dataset.action = 'follow';
+    followBtn.dataset.bodyId = body.id;
+    followBtn.title = 'Bám camera theo thiên thể';
+    followBtn.setAttribute('aria-label', `Bám theo ${body.name}`);
+    followBtn.setAttribute('aria-pressed', String(followingId === body.id));
+    followBtn.innerHTML = ICONS.target;
+
+    const deleteBtn = document.createElement('button');
+    deleteBtn.type = 'button';
+    deleteBtn.className = 'mini-btn danger';
+    deleteBtn.dataset.action = 'delete';
+    deleteBtn.dataset.bodyId = body.id;
+    deleteBtn.title = 'Xóa thiên thể';
+    deleteBtn.setAttribute('aria-label', `Xóa ${body.name}`);
+    deleteBtn.innerHTML = ICONS.trash;
+
+    actions.append(followBtn, deleteBtn);
+    li.append(selectBtn, actions);
+    frag.appendChild(li);
+  }
+  bodyListEl.replaceChildren(frag);
+}
+
+bodyListEl.addEventListener('click', (event) => {
+  const el = event.target as HTMLElement | null;
+  if (!el) return;
+  const actionBtn = el.closest<HTMLButtonElement>('button[data-action]');
+  if (!actionBtn) return;
+  const bodyId = actionBtn.dataset.bodyId;
+  const action = actionBtn.dataset.action;
+  if (!bodyId || !action) return;
+
+  if (action === 'select') {
+    inspector.selectBody(bodyId);
+  } else if (action === 'follow') {
+    followingId = followingId === bodyId ? null : bodyId;
+    scene.setFollowBody(followingId);
+    renderBodyList();
+    inspector.syncFields(false);
+  } else if (action === 'delete') {
+    pushUndoSnapshot('Xóa thiên thể');
+    engine.removeBody(bodyId, chkOctree.checked, chkVectors.checked);
+    if (followingId === bodyId) {
+      followingId = null;
+      scene.setFollowBody(null);
+    }
+    if (inspector.getSelectedBodyId() === bodyId) {
+      inspector.selectBody(null);
+    }
+  }
+});
+
+function scheduleConfigPatch(patch: Partial<SimulationConfig>, includeDiagnostics = false): void {
+  if (includeDiagnostics) {
+    if (configPatchRafId !== null) {
+      cancelAnimationFrame(configPatchRafId);
+      configPatchRafId = null;
+    }
+    pendingConfigPatch = null;
+    engine.updateConfig(patch, chkOctree.checked, true, chkVectors.checked);
+    return;
+  }
+
+  pendingConfigPatch = { ...(pendingConfigPatch ?? {}), ...patch };
+  if (configPatchRafId === null) {
+    configPatchRafId = requestAnimationFrame(() => {
+      configPatchRafId = null;
+      if (pendingConfigPatch) {
+        const req = pendingConfigPatch;
+        pendingConfigPatch = null;
+        engine.updateConfig(req, chkOctree.checked, false, chkVectors.checked);
+      }
+    });
+  }
+}
+
+// Play / Reverse / Audio / Auto-Orbit / Zen / Video Recorder
+function updatePlayButton(): void {
+  btnPlay.setAttribute('aria-pressed', String(isPlaying));
+  btnPlay.innerHTML = `<span class="icon-slot">${isPlaying ? ICONS.pause : ICONS.play}</span><span>${
+    isPlaying ? t('side.pause', currentLocale) : t('side.play', currentLocale)
+  }</span>`;
+  scene.setSimulationPaused(!isPlaying);
+}
+
+function updateReverseButton(): void {
+  btnReverse.classList.toggle('active', reverseTime);
+  btnReverse.setAttribute('aria-pressed', String(reverseTime));
+}
+
+function toggleReverseTime(): void {
+  reverseTime = !reverseTime;
+  stepAccumulator = 0;
+  if (!reverseTime) reverseYoshidaStableSec = 0;
+  updateReverseButton();
+  showToast(
+    reverseTime
+      ? 'Đang tua ngược thời gian (dt < 0) — Fixed-Timestep bảo toàn thuận nghịch Symplectic!'
+      : 'Đã quay lại chiều thời gian thuận.'
+  );
+}
+
+function updateAudioUi(): void {
+  const on = audio.isEnabled;
+  btnAudio.classList.toggle('active', on);
+  btnAudio.setAttribute('aria-pressed', String(on));
+  audioIconEl.innerHTML = on ? ICONS.volumeOn : ICONS.volumeOff;
+  audioLabelEl.textContent =
+    currentLocale === 'en'
+      ? on
+        ? 'Audio: On'
+        : 'Audio'
+      : on
+        ? 'Âm thanh: Bật'
+        : 'Âm thanh';
+}
+
+async function toggleAudio(): Promise<void> {
+  const enabled = await audio.setEnabled(!audio.isEnabled);
+  updateAudioUi();
+  showToast(
+    enabled
+      ? 'Đã bật âm thanh không gian 3D Doppler & Event Sonification.'
+      : 'Đã tắt âm thanh không gian.'
+  );
+}
+
+function toggleAutoOrbit(): void {
+  autoOrbit = !autoOrbit;
+  scene.setAutoRotate(autoOrbit);
+  btnAutoOrbit.classList.toggle('active', autoOrbit);
+  btnAutoOrbit.setAttribute('aria-pressed', String(autoOrbit));
+  btnAutoOrbitSide.classList.toggle('active', autoOrbit);
+  btnAutoOrbitSide.setAttribute('aria-pressed', String(autoOrbit));
+  showToast(autoOrbit ? 'Đã bật tự xoay camera điện ảnh.' : 'Đã tắt tự xoay camera.');
+}
+
+function setZenMode(enabled: boolean): void {
+  zenMode = enabled;
+  appShellEl.classList.toggle('zen-mode', zenMode);
+  btnExitZen.classList.toggle('hidden', !zenMode);
+  btnZen.classList.toggle('active', zenMode);
+  btnZen.setAttribute('aria-pressed', String(zenMode));
+  if (zenMode) {
+    showToast('Chế độ Zen (Rạp chiếu) — bấm phím H để hiện lại giao diện.');
+  }
+}
+
+function updateRecordUi(recording: boolean): void {
+  btnRecord.classList.toggle('recording', recording);
+  btnRecord.setAttribute('aria-pressed', String(recording));
+  recordIconEl.innerHTML = recording ? ICONS.stop : ICONS.video;
+  btnRecordSide.classList.toggle('recording', recording);
+  btnRecordSide.setAttribute('aria-pressed', String(recording));
+  const iconSlot = btnRecordSide.querySelector('.icon-slot');
+  if (iconSlot) iconSlot.innerHTML = recording ? ICONS.stop : ICONS.video;
+  recordSideLabel.textContent = recording
+    ? t('side.stopVideo', currentLocale)
+    : t('side.recordVideo', currentLocale);
+  recBadgeEl.classList.toggle('hidden', !recording);
+}
+
+function toggleVideoRecording(): void {
+  if (videoRecorder.isRecording) {
+    videoRecorder.stop();
+    updateRecordUi(false);
+    return;
+  }
+  recTimerEl.textContent = 'REC 00:00';
+  const audioStream = audio.getAudioStream();
+  const started = videoRecorder.start(
+    scene.getCanvasElement(),
+    (blob, durationSec, ext) => {
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `celestia-lab-${activePresetId ?? 'custom'}.${ext}`;
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+      showToast(`Đã lưu video ${ext.toUpperCase()} (${durationSec.toFixed(1)}s, 60fps)!`);
+    },
+    (errMsg) => {
+      updateRecordUi(false);
+      showToast(errMsg);
+    },
+    audioStream
+  );
+  if (started) {
+    updateRecordUi(true);
+    showToast(
+      audioStream
+        ? 'Đang quay video 60fps kèm âm thanh không gian 3D...'
+        : 'Đang quay video 60fps sạch từ khung hình 3D...'
+    );
+  }
+}
+
+function setSymplecticScheme(scheme: SymplecticScheme): void {
+  engine.updateConfig({ symplecticScheme: scheme }, chkOctree.checked, true, chkVectors.checked);
+  updateSchemeButtonsUi(scheme);
+}
+
+function setIntegratorMode(mode: IntegratorMode): void {
+  engine.updateConfig({ integratorMode: mode }, chkOctree.checked, true, chkVectors.checked);
+  updateIntegratorButtonsUi(mode);
+}
+
+function setSpawnKind(kind: BodyKind, fromTemplate = false): void {
+  spawnKind = kind;
+  for (const btn of spawnKindButtons) {
+    const active = btn.dataset.spawnKind === kind;
+    btn.classList.toggle('active', active);
+    btn.setAttribute('aria-pressed', String(active));
+  }
+  if (!fromTemplate) {
+    hrButtons.forEach((b) => {
+      b.classList.remove('active');
+      b.setAttribute('aria-pressed', 'false');
+    });
+    spawnNamePrefix =
+      kind === 'blackhole' ? 'Singularity' : kind === 'star' ? 'Star' : 'Planet';
+    if (kind === 'planet') {
+      inputSpawnMass.value = '2.5';
+      inputSpawnRadius.value = '0.85';
+      inputSpawnColor.value = '#38bdf8';
+    } else if (kind === 'star') {
+      inputSpawnMass.value = '220';
+      inputSpawnRadius.value = '2.1';
+      inputSpawnColor.value = '#fbbf24';
+    } else {
+      inputSpawnMass.value = '650';
+      inputSpawnRadius.value = '2.9';
+      inputSpawnColor.value = '#fb923c';
+    }
+    labelSpawnMass.textContent = Number(inputSpawnMass.value).toFixed(1);
+    labelSpawnRadius.textContent = Number(inputSpawnRadius.value).toFixed(2);
+  }
+  updateSpawnButtonLabel();
+  updatePredictedOrbitVisual();
+}
+
+function applyHrTemplate(templateId: string): void {
+  const tpl = HR_TEMPLATES[templateId];
+  if (!tpl) return;
+  spawnNamePrefix = tpl.namePrefix;
+  hrButtons.forEach((b) => {
+    const active = b.dataset.hr === templateId;
+    b.classList.toggle('active', active);
+    b.setAttribute('aria-pressed', String(active));
+  });
+  inputSpawnMass.value = String(tpl.mass);
+  inputSpawnRadius.value = String(tpl.radius);
+  inputSpawnColor.value = tpl.color;
+  labelSpawnMass.textContent = Number(inputSpawnMass.value).toFixed(1);
+  labelSpawnRadius.textContent = Number(inputSpawnRadius.value).toFixed(2);
+  setSpawnKind(tpl.kind, true);
+  if (!spawnMode) toggleSpawnMode(true);
+}
+
+function updateSpawnButtonLabel(): void {
+  const kindKey =
+    spawnKind === 'blackhole'
+      ? 'side.kindBlackhole'
+      : spawnKind === 'star'
+        ? 'side.kindStar'
+        : 'side.kindPlanet';
+  const kindText = t(kindKey, currentLocale).toLowerCase();
+  btnSpawnMode.innerHTML = `<span class="icon-slot">${ICONS.plus}</span><span>${
+    spawnMode
+      ? t('side.spawnOff', currentLocale)
+      : t('side.spawnOn', currentLocale, { kind: kindText })
+  }</span>`;
+}
+
+function toggleSpawnMode(force?: boolean): void {
+  spawnMode = force ?? !spawnMode;
+  scene.setSpawnMode(spawnMode);
+  btnSpawnMode.classList.toggle('active', spawnMode);
+  btnSpawnMode.setAttribute('aria-pressed', String(spawnMode));
+  updateSpawnButtonLabel();
+  if (!spawnMode) {
+    activeDrag = null;
+    hideOrbitPreviewHud();
+  }
+}
+
+// Accessible Help Modal với Focus Trap hoàn chỉnh + inert cho toàn bộ nền (kể cả btnExitZen)
+function setHelpModalOpen(open: boolean): void {
+  if (open && commandPalette.isOpen()) {
+    commandPalette.setOpen(false);
+  }
+  if (open && onboardingTour.isOpen()) {
+    onboardingTour.stop(false);
+  }
+  const wasOpen = !helpModalEl.classList.contains('hidden');
+  if (open && !wasOpen) {
+    lastFocusedBeforeModal =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  }
+  helpModalEl.classList.toggle('hidden', !open);
+  const bgContainers = [
+    topBarEl,
+    viewport,
+    sidebarEl,
+    dom.inspectorEl,
+    missionCardEl,
+    bottomHintEl,
+    btnExitZen
+  ];
+  for (const el of bgContainers) {
+    if (el === sidebarEl) {
+      el.inert = open || sidebarEl.classList.contains('collapsed');
+    } else {
+      el.inert = open;
+    }
+  }
+  if (open) {
+    btnCloseHelp.focus();
+  } else if (wasOpen) {
+    const restoreTarget = isElementFocusable(lastFocusedBeforeModal)
+      ? lastFocusedBeforeModal
+      : isElementFocusable(btnHelp)
+        ? btnHelp
+        : btnToggleSidebar;
+    if (isElementFocusable(restoreTarget)) {
+      restoreTarget.focus();
+    }
+    lastFocusedBeforeModal = null;
+  }
+}
+
+// Command Palette (Ctrl+K) với Focus/Inert & tìm kiếm mờ không dấu tiếng Việt
+function buildCommandPaletteItems(): CommandPaletteItem[] {
+  return buildCommandItems({
+    getLocale: () => currentLocale,
+    isProMode: () => workspaceMode.getMode() === 'pro',
+    isPlaying: () => isPlaying,
+    isReverseTime: () => reverseTime,
+    isZenMode: () => zenMode,
+    isRecording: () => videoRecorder.isRecording,
+    isRelativityChecked: () => chkRelativity.checked,
+    isGwChecked: () => chkGw.checked,
+    isSynodicChecked: () => chkSynodic.checked,
+    isCoRotatingChecked: () => chkCoRotating.checked,
+    isAsteroidBeltChecked: () => chkAsteroidBelt.checked,
+    listBookmarks: () => bookmarkStore.list(),
+    listTopBodies: () => engine.getTopBodiesForList(20),
+    formatBodyMass,
+    onLoadPreset: (presetId, presetName) => {
+      pushUndoSnapshot(`Preset → ${presetName}`);
+      loadPreset(presetId);
+    },
+    onLoadBookmark: (id, name) => {
+      const parsed = bookmarkStore.parseEntry(id);
+      if (!parsed) return;
+      pushUndoSnapshot(`Bookmark "${name}"`);
+      lastSharedSystem = null;
+      lastImportedSnapshot = parsed;
+      loadCustomSeedsSystem(parsed.seeds, parsed.config, parsed.label, {
+        timeScale: parsed.timeScale,
+        reverseTime: parsed.reverseTime,
+        visuals: parsed.visuals,
+        camera: parsed.camera,
+        preserveImportState: true
+      });
+      showToast(t('toast.bmLoaded', currentLocale, { name }));
+    },
+    onFocusBody: (id) => {
+      followingId = id;
+      scene.setFollowBody(id);
+      inspector.selectBody(id);
+    },
+    onTogglePlay: () => {
+      isPlaying = !isPlaying;
+      updatePlayButton();
+    },
+    onToggleReverse: () => toggleReverseTime(),
+    onUndo: () => triggerUndo(),
+    onRedo: () => triggerRedo(),
+    onToggleRelativity: () => {
+      chkRelativity.checked = !chkRelativity.checked;
+      chkRelativity.dispatchEvent(new Event('change'));
+    },
+    onToggleGw: () => {
+      chkGw.checked = !chkGw.checked;
+      chkGw.dispatchEvent(new Event('change'));
+    },
+    onToggleSynodic: () => {
+      chkSynodic.checked = !chkSynodic.checked;
+      chkSynodic.dispatchEvent(new Event('change'));
+    },
+    onToggleCoRotating: () => {
+      chkCoRotating.checked = !chkCoRotating.checked;
+      chkCoRotating.dispatchEvent(new Event('change'));
+    },
+    onToggleAsteroidBelt: () => {
+      chkAsteroidBelt.checked = !chkAsteroidBelt.checked;
+      chkAsteroidBelt.dispatchEvent(new Event('change'));
+    },
+    onSetQualityTier: (tier) => setQualityTierUi(tier),
+    onExportCsv: () => triggerCsvExport(),
+    onSnapshot: () => triggerSnapshotDownload(),
+    onToggleRecord: () => toggleVideoRecording(),
+    onToggleZen: () => setZenMode(!zenMode),
+    onToggleLanguage: () => toggleLanguage(),
+    onToggleWorkspaceMode: () => {
+      workspaceMode.toggle();
+    },
+    onReplayTour: () => onboardingTour.start(true)
+  });
+}
+
+const commandPalette = new CommandPaletteController(
+  cmdModalEl,
+  cmdInputEl,
+  cmdListEl,
+  buildCommandPaletteItems,
+  (open) => {
+    if (open && onboardingTour.isOpen()) {
+      onboardingTour.stop(false);
+    }
+    const bgContainers = [
+      topBarEl,
+      viewport,
+      sidebarEl,
+      dom.inspectorEl,
+      missionCardEl,
+      bottomHintEl,
+      btnExitZen
+    ];
+    for (const el of bgContainers) {
+      if (el === sidebarEl) {
+        el.inert = open || sidebarEl.classList.contains('collapsed');
+      } else {
+        el.inert = open;
+      }
+    }
+  }
+);
+
+function triggerUndo(): void {
+  if (!historyStack.canUndo()) {
+    showToast('Chưa có thao tác nào để hoàn tác.');
+    return;
+  }
+  const prev = historyStack.undo(captureCurrentMemento('Trạng thái hiện tại'));
+  if (prev) restoreMemento(prev, 'Đã hoàn tác');
+}
+
+function triggerRedo(): void {
+  if (!historyStack.canRedo()) {
+    showToast('Chưa có trạng thái để làm lại.');
+    return;
+  }
+  const next = historyStack.redo(captureCurrentMemento('Trạng thái hiện tại'));
+  if (next) restoreMemento(next, 'Đã làm lại');
+}
+
+function triggerCsvExport(): void {
+  downloadTelemetryCsv(energyChart, activePresetId, currentLocale, showToast);
+}
+
+function resetCurrentSystem(): void {
+  if (lastSharedSystem) {
+    loadSharedSystem(lastSharedSystem);
+  } else if (lastImportedSnapshot) {
+    loadCustomSeedsSystem(
+      lastImportedSnapshot.seeds,
+      lastImportedSnapshot.config,
+      lastImportedSnapshot.label,
+      {
+        timeScale: lastImportedSnapshot.timeScale,
+        reverseTime: lastImportedSnapshot.reverseTime,
+        visuals: lastImportedSnapshot.visuals,
+        camera: lastImportedSnapshot.camera,
+        preserveImportState: true
+      }
+    );
+    showToast(`Đã đặt lại hệ đã nhập: ${lastImportedSnapshot.label}`);
+  } else {
+    loadPreset(activePresetId ?? CELESTIA_PRESETS[0].id);
+  }
+}
+
+helpModalEl.addEventListener('keydown', (e) => {
+  if (e.key !== 'Tab') return;
+  const focusables = Array.from(
+    helpModalEl.querySelectorAll<HTMLElement>(
+      'button:not([disabled]), [href], input:not([disabled]), [tabindex]:not([tabindex="-1"])'
+    )
+  );
+  if (focusables.length === 0) return;
+  const first = focusables[0];
+  const last = focusables[focusables.length - 1];
+  const active = document.activeElement;
+  if (!active || !helpModalEl.contains(active)) {
+    e.preventDefault();
+    first.focus();
+    return;
+  }
+  if (e.shiftKey && active === first) {
+    e.preventDefault();
+    last.focus();
+  } else if (!e.shiftKey && active === last) {
+    e.preventDefault();
+    first.focus();
+  }
+});
+
+btnPlay.addEventListener('click', () => {
+  isPlaying = !isPlaying;
+  updatePlayButton();
+});
+
+btnReverse.addEventListener('click', () => toggleReverseTime());
+
+btnReset.addEventListener('click', () => resetCurrentSystem());
+btnUndo.addEventListener('click', () => triggerUndo());
+btnRedo.addEventListener('click', () => triggerRedo());
+btnExportCsv.addEventListener('click', () => triggerCsvExport());
+btnCmdPalette.addEventListener('click', () => commandPalette.setOpen(true));
+btnCmdSide.addEventListener('click', () => commandPalette.setOpen(true));
+
+btnSaveBookmark.addEventListener('click', () => {
+  if (engine.isEngineLoading()) return;
+  const bodies = engine.getAllBodiesForExport();
+  if (bodies.length === 0) {
+    showToast('Hệ đang trống, chưa thể lưu Bookmark.');
+    return;
+  }
+  if (bodies.length > 400) {
+    showToast('Hệ > 400 vật: hãy dùng "Xuất JSON" thay cho Bookmark trình duyệt.');
+    return;
+  }
+  const name = inputBookmarkName.value.trim() || `${activeSystemLabel} (${new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })})`;
+  const saved = bookmarkStore.save({
+    name,
+    timeScale,
+    reverseTime,
+    config: engine.config,
+    visuals: getCurrentVisualSettings(),
+    camera: scene.getCameraState(),
+    bodies
+  });
+  if (!saved) {
+    showToast('Không thể lưu Bookmark (bộ nhớ trình duyệt bị giới hạn).');
+    return;
+  }
+  inputBookmarkName.value = '';
+  renderBookmarksList();
+  showToast(`Đã lưu mốc Bookmark: "${saved.name}"!`);
+});
+
+btnAutoOrbit.addEventListener('click', () => toggleAutoOrbit());
+btnAutoOrbitSide.addEventListener('click', () => toggleAutoOrbit());
+btnZen.addEventListener('click', () => setZenMode(!zenMode));
+btnZenSide.addEventListener('click', () => setZenMode(true));
+btnExitZen.addEventListener('click', () => setZenMode(false));
+
+function triggerSnapshotDownload(): void {
+  downloadSnapshotPng(
+    () => scene.captureSnapshotDataUrl(),
+    activePresetId,
+    currentLocale,
+    showToast
+  );
+}
+
+btnSnapshot.addEventListener('click', triggerSnapshotDownload);
+btnSnapshotSide.addEventListener('click', triggerSnapshotDownload);
+btnHelpSide.addEventListener('click', () => setHelpModalOpen(true));
+
+btnRecord.addEventListener('click', () => toggleVideoRecording());
+btnRecordSide.addEventListener('click', () => toggleVideoRecording());
+
+// Xuất / Nhập file JSON Snapshot đầy đủ (giữ đủ 1.600+ thiên thể + camera + solver)
+btnExportJson.addEventListener('click', () => {
+  if (engine.isEngineLoading()) {
+    showToast('Đang nạp hệ thiên thể mới, vui lòng thử lại sau giây lát...');
+    return;
+  }
+  const allBodies = engine.getAllBodiesForExport();
+  if (allBodies.length === 0) {
+    showToast('Hệ hiện đang trống, chưa có thiên thể để xuất JSON.');
+    return;
+  }
+  const json = serializeLabSnapshot({
+    label: activeSystemLabel,
+    timeScale,
+    reverseTime,
+    config: engine.config,
+    visuals: getCurrentVisualSettings(),
+    camera: scene.getCameraState(),
+    bodies: allBodies
+  });
+  const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `celestia-lab-${activePresetId ?? 'snapshot'}.celestia.json`;
+  link.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+  showToast(`Đã xuất file JSON v5 (${allBodies.length.toLocaleString('vi-VN')} thiên thể)!`);
+});
+
+btnImportJson.addEventListener('click', () => inputImportJson.click());
+inputImportJson.addEventListener('change', async () => {
+  const file = inputImportJson.files?.[0];
+  inputImportJson.value = '';
+  if (!file) return;
+  try {
+    const text = await file.text();
+    const parsed = parseLabSnapshot(text);
+    if (!parsed) {
+      showToast('File không hợp lệ hoặc sai định dạng .celestia.json.');
+      return;
+    }
+    pushUndoSnapshot(`Trước khi nhập "${parsed.label}"`);
+    lastSharedSystem = null;
+    lastImportedSnapshot = parsed;
+    if (window.location.hash.startsWith('#sys=')) {
+      safeReplaceHistory(window.location.pathname + window.location.search);
+    }
+    loadCustomSeedsSystem(parsed.seeds, parsed.config, parsed.label, {
+      timeScale: parsed.timeScale,
+      reverseTime: parsed.reverseTime,
+      visuals: parsed.visuals,
+      camera: parsed.camera,
+      preserveImportState: true
+    });
+    showToast(`Đã nhập "${parsed.label}" (${parsed.seeds.length.toLocaleString('vi-VN')} thiên thể)!`);
+  } catch {
+    showToast('Không thể đọc file JSON đã chọn.');
+  }
+});
+
+btnAudio.addEventListener('click', () => {
+  void toggleAudio();
+});
+
+btnHelp.addEventListener('click', () => setHelpModalOpen(true));
+btnCloseHelp.addEventListener('click', () => setHelpModalOpen(false));
+helpModalEl.addEventListener('click', (e) => {
+  if (e.target === helpModalEl) setHelpModalOpen(false);
+});
+
+btnToggleSidebar.addEventListener('click', () => {
+  const nextCollapsed = !sidebarEl.classList.contains('collapsed');
+  if (!nextCollapsed && isMobileViewport()) {
+    // Đóng Inspector & Mission Card trên mobile khi mở Sidebar tránh đè chồng nhau
+    if (inspector.getSelectedBodyId()) inspector.selectBody(null);
+    if (missions.isOpen()) missions.toggle(false);
+  }
+  setSidebarCollapsed(nextCollapsed);
+});
+
+btnSpawnMode.addEventListener('click', () => toggleSpawnMode());
+
+btnClearFollow.addEventListener('click', () => {
+  followingId = null;
+  scene.setFollowBody(null);
+  renderBodyList();
+  inspector.syncFields(false);
+});
+
+btnShare.addEventListener('click', async () => {
+  if (engine.isEngineLoading()) {
+    showToast('Đang nạp hệ thiên thể mới, vui lòng thử lại sau giây lát...');
+    return;
+  }
+  const totalCount = engine.getSnapshot().count;
+  if (totalCount === 0) {
+    showToast('Cần ít nhất 1 thiên thể để tạo đường dẫn chia sẻ.');
+    return;
+  }
+
+  const bodies = engine.getBodiesForShare(40);
+  const encoded = encodeSystemToHashDetailed(
+    {
+      G: engine.config.G,
+      softening: engine.config.softening,
+      theta: engine.config.theta,
+      integratorMode: engine.config.integratorMode,
+      symplecticScheme: engine.config.symplecticScheme,
+      enableCollisions: engine.config.enableCollisions,
+      enableTrails: engine.config.enableTrails,
+      enableRelativity: engine.config.enableRelativity,
+      enableGravitationalWaves: engine.config.enableGravitationalWaves,
+      enableTidalDisruption: engine.config.enableTidalDisruption
+    },
+    bodies,
+    totalCount
+  );
+
+  // Nếu hệ bị cắt bớt (> 40 vật), KHÔNG ghi đè thanh địa chỉ gốc (tránh F5 làm mất thiên hà 1.600 sao!)
+  if (!encoded.truncated) {
+    safeReplaceHistory(encoded.hash);
+  }
+  const shareUrl = `${window.location.origin}${window.location.pathname}${window.location.search}${encoded.hash}`;
+
+  try {
+    await navigator.clipboard.writeText(shareUrl);
+    if (encoded.truncated) {
+      showToast(
+        `Đã sao chép URL (${encoded.encodedCount}/${encoded.totalCount} vật nặng nhất). Dùng "Xuất JSON" để lưu đủ 100%!`
+      );
+    } else {
+      showToast('Đã sao chép URL chia sẻ hệ hành tinh (đủ thông số v2)!');
+    }
+  } catch {
+    if (!encoded.truncated) {
+      showToast('Đã cập nhật URL trên thanh địa chỉ để bạn sao chép.');
+    } else {
+      showToast('Hệ có > 40 vật: hãy dùng "Xuất JSON" ở bảng điều khiển để chia sẻ đầy đủ.');
+    }
+  }
+});
+
+inputSpeed.addEventListener('input', () => {
+  timeScale = Number(inputSpeed.value);
+  labelSpeed.textContent = `${timeScale.toFixed(1)}x`;
+});
+
+inputGravity.addEventListener('input', () => {
+  const g = Number(inputGravity.value);
+  labelGravity.textContent = g.toFixed(2);
+  scene.setGravityConstant(g);
+  scheduleConfigPatch({ G: g }, false);
+  updatePredictedOrbitVisual();
+});
+inputGravity.addEventListener('change', () => {
+  scheduleConfigPatch({ G: Number(inputGravity.value) }, true);
+});
+
+inputTheta.addEventListener('input', () => {
+  const theta = Number(inputTheta.value);
+  labelTheta.textContent = theta.toFixed(2);
+  scheduleConfigPatch({ theta }, false);
+});
+inputTheta.addEventListener('change', () => {
+  scheduleConfigPatch({ theta: Number(inputTheta.value) }, true);
+});
+
+inputVolume.addEventListener('input', () => {
+  const vol = Number(inputVolume.value);
+  labelVolume.textContent = `${Math.round(vol * 100)}%`;
+  audio.setVolume(vol);
+});
+
+for (const btn of schemeButtons) {
+  btn.addEventListener('click', () => {
+    const scheme = btn.dataset.scheme as SymplecticScheme;
+    if (scheme) setSymplecticScheme(scheme);
+  });
+}
+
+for (const btn of integratorButtons) {
+  btn.addEventListener('click', () => {
+    const mode = btn.dataset.integrator as IntegratorMode;
+    if (mode) setIntegratorMode(mode);
+  });
+}
+
+for (const btn of spawnKindButtons) {
+  btn.addEventListener('click', () => {
+    const kind = btn.dataset.spawnKind as BodyKind;
+    if (kind) setSpawnKind(kind);
+  });
+}
+
+for (const btn of hrButtons) {
+  btn.addEventListener('click', () => {
+    const hrId = btn.dataset.hr;
+    if (hrId) applyHrTemplate(hrId);
+  });
+}
+
+for (const btn of qualityButtons) {
+  btn.addEventListener('click', () => {
+    const q = btn.dataset.quality as RenderQualityTier;
+    if (q) {
+      setQualityTierUi(q);
+      showToast(`Đã chuyển chất lượng đồ họa sang ${q.toUpperCase()}.`);
+    }
+  });
+}
+
+for (const btn of chartModeButtons) {
+  btn.addEventListener('click', () => {
+    const m = btn.dataset.chartMode as TelemetryChartMode;
+    if (m) setChartModeUi(m);
+  });
+}
+
+function clearActiveHrTemplateChip(): void {
+  hrButtons.forEach((b) => {
+    b.classList.remove('active');
+    b.setAttribute('aria-pressed', 'false');
+  });
+  spawnNamePrefix =
+    spawnKind === 'blackhole' ? 'Singularity' : spawnKind === 'star' ? 'Star' : 'Planet';
+}
+
+chkTrails.addEventListener('change', () => {
+  scene.setShowTrails(chkTrails.checked);
+  engine.updateConfig({ enableTrails: chkTrails.checked }, chkOctree.checked, true, chkVectors.checked);
+});
+
+chkCollisions.addEventListener('change', () => {
+  engine.updateConfig(
+    { enableCollisions: chkCollisions.checked },
+    chkOctree.checked,
+    true,
+    chkVectors.checked
+  );
+  updatePredictedOrbitVisual();
+});
+
+chkRelativity.addEventListener('change', () => {
+  userActionCount++;
+  engine.updateConfig(
+    { enableRelativity: chkRelativity.checked },
+    chkOctree.checked,
+    true,
+    chkVectors.checked
+  );
+  updatePredictedOrbitVisual();
+  showToast(
+    chkRelativity.checked
+      ? 'Đã bật Thuyết Tương Đối Rộng 1PN (tiến động cận điểm Einstein & ISCO thực quanh Hố đen).'
+      : 'Đã chuyển về hấp dẫn Newton thuần túy.'
+  );
+});
+
+chkGw.addEventListener('change', () => {
+  userActionCount++;
+  engine.updateConfig(
+    { enableGravitationalWaves: chkGw.checked },
+    chkOctree.checked,
+    true,
+    chkVectors.checked
+  );
+  showToast(
+    chkGw.checked
+      ? 'Đã bật Sóng Hấp Dẫn 2.5PN — Hố đen đôi sẽ xoắn ốc phát sóng tứ cực và chirp LIGO!'
+      : 'Đã tắt bức xạ sóng hấp dẫn 2.5PN.'
+  );
+});
+
+chkTidal.addEventListener('change', () => {
+  userActionCount++;
+  engine.updateConfig(
+    { enableTidalDisruption: chkTidal.checked },
+    chkOctree.checked,
+    true,
+    chkVectors.checked
+  );
+  showToast(
+    chkTidal.checked
+      ? 'Đã bật Giới hạn Roche — hành tinh tiến sát Hố đen sẽ bị xé toạc thủy triều (TDE)!'
+      : 'Đã tắt chế độ Xé toạc Thủy triều.'
+  );
+});
+
+chkHabitable.addEventListener('change', () => {
+  scene.setShowHabitableZone(chkHabitable.checked);
+  showToast(
+    chkHabitable.checked
+      ? 'Đã bật lớp hiển thị Vùng Sự Sống (Goldilocks Zone & Frost Line).'
+      : 'Đã ẩn Vùng Sự Sống.'
+  );
+});
+
+chkSynodic.addEventListener('change', () => {
+  scene.setShowSynodicOverlay(chkSynodic.checked);
+  showToast(
+    chkSynodic.checked
+      ? 'Đã bật 5 điểm Lagrange L1–L5, Hill Sphere (xanh) & vỏ Roche Limit (đỏ).'
+      : 'Đã ẩn lớp Lagrange L1–L5 & Roche.'
+  );
+});
+
+chkCoRotating.addEventListener('change', () => {
+  scene.setCoRotatingFrame(chkCoRotating.checked);
+  showToast(
+    chkCoRotating.checked
+      ? 'Đã bật Camera Hệ Đồng Quay (Co-Rotating Frame) — dễ dàng thấy quỹ đạo nòng nọc L4/L5!'
+      : 'Đã quay lại hệ quy chiếu quán tính.'
+  );
+});
+
+chkAsteroidBelt.addEventListener('change', () => {
+  applyAsteroidBeltForPreset(activePresetId);
+  showToast(
+    chkAsteroidBelt.checked
+      ? 'Đã bật Vành đai Tiểu hành tinh 3D GPU-Instanced (0% chi phí CPU).'
+      : 'Đã ẩn Vành đai Tiểu hành tinh 3D.'
+  );
+});
+
+chkResonance.addEventListener('change', () => {
+  audio.setResonanceEnabled(chkResonance.checked);
+  showToast(
+    chkResonance.checked
+      ? 'Đã bật Hòa âm Quỹ đạo — phát tiếng chuông ngũ cung mỗi khi hành tinh qua cận điểm.'
+      : 'Đã tắt Hòa âm Quỹ đạo.'
+  );
+});
+
+chkVectors.addEventListener('change', () => {
+  scene.setShowVectors(chkVectors.checked);
+  engine.updateConfig({}, chkOctree.checked, false, chkVectors.checked);
+  showToast(
+    chkVectors.checked
+      ? 'Đã bật mũi tên 3D: Vận tốc (Cyan) & Gia tốc hấp dẫn (Cam).'
+      : 'Đã tắt hiển thị Vector 3D.'
+  );
+});
+
+chkShaders.addEventListener('change', () => {
+  scene.setCustomShadersEnabled(chkShaders.checked);
+  showToast(
+    chkShaders.checked
+      ? 'Đã bật 17 Custom GLSL Shaders (Plasma, Coronal Loops, GW Ripples, Eclipses, Asteroid Belt).'
+      : 'Đã chuyển về vật liệu chuẩn (Standard Material).'
+  );
+});
+
+chkPredict.addEventListener('change', () => {
+  updatePredictedOrbitVisual();
+});
+
+chkGravityWell.addEventListener('change', () => {
+  scene.setGravityWellEnabled(chkGravityWell.checked);
+});
+
+chkOctree.addEventListener('change', () => {
+  scene.setShowOctree(chkOctree.checked);
+  engine.updateConfig({}, chkOctree.checked, false, chkVectors.checked);
+  showToast(
+    chkOctree.checked
+      ? 'Đã bật khung dây Barnes-Hut Octree 3D (duyệt BFS toàn hệ).'
+      : 'Đã tắt khung dây Barnes-Hut Octree 3D.'
+  );
+});
+
+inputSpawnMass.addEventListener('input', () => {
+  clearActiveHrTemplateChip();
+  labelSpawnMass.textContent = formatBodyMass(Number(inputSpawnMass.value));
+  updatePredictedOrbitVisual();
+});
+
+inputSpawnRadius.addEventListener('input', () => {
+  clearActiveHrTemplateChip();
+  labelSpawnRadius.textContent = Number(inputSpawnRadius.value).toFixed(2);
+  updatePredictedOrbitVisual();
+});
+
+inputSpawnColor.addEventListener('input', () => {
+  clearActiveHrTemplateChip();
+  updatePredictedOrbitVisual();
+});
+
+window.addEventListener('resize', () => {
+  if (isMobileViewport()) {
+    const sidebarOpen = !sidebarEl.classList.contains('collapsed');
+    if (sidebarOpen && (inspector.getSelectedBodyId() || missions.isOpen())) {
+      setSidebarCollapsed(true);
+    }
+  }
+});
+
+window.addEventListener('keydown', (e) => {
+  // Phím tắt Ctrl/Cmd + K (Command Palette), Ctrl+Z (Undo), Ctrl+Y / Ctrl+Shift+Z (Redo)
+  if (e.ctrlKey || e.metaKey) {
+    const k = e.key.toLowerCase();
+    if (k === 'k') {
+      e.preventDefault();
+      if (!helpModalEl.classList.contains('hidden')) setHelpModalOpen(false);
+      commandPalette.setOpen(!commandPalette.isOpen());
+      return;
+    }
+    const isTextInput =
+      e.target instanceof HTMLInputElement ||
+      e.target instanceof HTMLTextAreaElement ||
+      e.target instanceof HTMLSelectElement;
+    if (!isTextInput && !e.altKey) {
+      if (k === 'z' && !e.shiftKey) {
+        e.preventDefault();
+        triggerUndo();
+        return;
+      }
+      if (k === 'y' || (k === 'z' && e.shiftKey)) {
+        e.preventDefault();
+        triggerRedo();
+        return;
+      }
+    }
+    return;
+  }
+  if (e.altKey) return;
+
+  if (e.key === 'Escape') {
+    if (commandPalette.isOpen()) {
+      commandPalette.setOpen(false);
+      return;
+    }
+    // Nếu đang gõ tên thiên thể trong Body Inspector, hoàn tác chuỗi & blur (không đóng Inspector!)
+    if (inspector.handleEscapeOnNameInput()) {
+      return;
+    }
+    if (!helpModalEl.classList.contains('hidden')) {
+      setHelpModalOpen(false);
+    } else if (zenMode) {
+      setZenMode(false);
+    } else if (inspector.getSelectedBodyId()) {
+      inspector.selectBody(null, true);
+    } else if (missions.isOpen()) {
+      missions.toggle(false, true);
+    } else if (spawnMode) {
+      toggleSpawnMode(false);
+    }
+    return;
+  }
+
+  if (commandPalette.isOpen() || !helpModalEl.classList.contains('hidden')) {
+    return;
+  }
+
+  if (
+    e.target instanceof HTMLInputElement ||
+    e.target instanceof HTMLTextAreaElement ||
+    e.target instanceof HTMLSelectElement
+  ) {
+    return;
+  }
+
+  if (e.key === '?') {
+    e.preventDefault();
+    setHelpModalOpen(true);
+    return;
+  }
+
+  const key = e.key.toLowerCase();
+  if (e.code === 'Space') {
+    if (e.target instanceof HTMLButtonElement) return;
+    e.preventDefault();
+    isPlaying = !isPlaying;
+    updatePlayButton();
+  } else if (key === 's') {
+    toggleSpawnMode();
+  } else if (key === 't') {
+    toggleReverseTime();
+  } else if (key === 'o') {
+    toggleAutoOrbit();
+  } else if (key === 'h') {
+    setZenMode(!zenMode);
+  } else if (key === 'l') {
+    missions.toggle();
+  } else if (key === 'v') {
+    chkVectors.checked = !chkVectors.checked;
+    chkVectors.dispatchEvent(new Event('change'));
+  } else if (key === 'g') {
+    chkRelativity.checked = !chkRelativity.checked;
+    chkRelativity.dispatchEvent(new Event('change'));
+  } else if (key === 'r') {
+    resetCurrentSystem();
+  } else if (key === 'm') {
+    void toggleAudio();
+  } else if (key === 'c') {
+    const preset = activePresetId
+      ? CELESTIA_PRESETS.find((p) => p.id === activePresetId)
+      : undefined;
+    followingId = null;
+    scene.setFollowBody(null);
+    if (lastImportedSnapshot?.camera) {
+      scene.setCameraView(lastImportedSnapshot.camera.position, lastImportedSnapshot.camera.target);
+    } else if (preset) {
+      applyCameraForPreset(preset);
+    } else {
+      scene.resetCamera();
+    }
+    renderBodyList();
+    inspector.syncFields(false);
+  }
+});
+
+window.addEventListener('hashchange', () => {
+  const nextShared = decodeSystemFromHash(window.location.hash);
+  if (nextShared) {
+    loadSharedSystem(nextShared);
+  } else if (window.location.hash === '' && lastSharedSystem !== null) {
+    loadPreset(CELESTIA_PRESETS[0].id);
+  }
+});
+
+function applyLocale(locale: Locale, announce = false): void {
+  currentLocale = locale;
+  saveLocale(locale);
+  applyDomTranslations(locale);
+  langToggleLabel.textContent = locale.toUpperCase();
+  energyChart.setLocale(locale);
+  commandPalette.setEmptyMessage(t('cmd.empty', locale));
+  workspaceMode.refreshTranslations(locale);
+  refreshPresetListTranslations();
+  missions.refreshTranslations();
+  renderBookmarksList();
+  renderBodyList();
+  inspector.refreshTranslations();
+  updatePlayButton();
+  updateAudioUi();
+  updateRecordUi(videoRecorder.isRecording);
+  updateSpawnButtonLabel();
+  updateSchemeButtonsUi(engine.config.symplecticScheme);
+  updateIntegratorButtonsUi(engine.config.integratorMode);
+  onboardingTour.refreshTranslations();
+  if (announce) {
+    showToast(t('toast.langSwitched', locale));
+  }
+}
+
+function toggleLanguage(): void {
+  applyLocale(currentLocale === 'vi' ? 'en' : 'vi', true);
+}
+
+btnModeToggle.addEventListener('click', () => {
+  workspaceMode.toggle();
+});
+
+btnExplorerToPro.addEventListener('click', () => {
+  workspaceMode.setMode('pro');
+});
+
+btnLangToggle.addEventListener('click', () => {
+  toggleLanguage();
+});
+
+btnRestartTour.addEventListener('click', () => {
+  setHelpModalOpen(false);
+  onboardingTour.start(true);
+});
+
+window.addEventListener('beforeunload', () => {
+  cancelAnimationFrame(mainRafId);
+  inspector.dispose();
+  onboardingTour.dispose();
+  videoRecorder.dispose();
+  energyChart.dispose();
+  audio.dispose();
+  engine.dispose();
+  scene.dispose();
+});
+
+// Đồng bộ trạng thái DOM ban đầu (tránh Firefox/Safari soft-reload form restore gây lệch renderer/audio)
+function syncInitialDomStatesToEngine(): void {
+  scene.setShowHabitableZone(chkHabitable.checked);
+  scene.setShowSynodicOverlay(chkSynodic.checked);
+  scene.setCoRotatingFrame(chkCoRotating.checked);
+  scene.setShowVectors(chkVectors.checked);
+  scene.setCustomShadersEnabled(chkShaders.checked);
+  scene.setGravityWellEnabled(chkGravityWell.checked);
+  scene.setShowOctree(chkOctree.checked);
+  const initVol = Number(inputVolume.value);
+  labelVolume.textContent = `${Math.round(initVol * 100)}%`;
+  audio.setVolume(initVol);
+  audio.setResonanceEnabled(chkResonance.checked);
+  audio.setStateChangeListener(() => updateAudioUi());
+  setQualityTierUi('balanced');
+}
+
+// Khởi tạo giao diện 1 lần & nạp hệ ban đầu
+initPresetListOnce();
+renderBookmarksList();
+updateUndoRedoButtons();
+syncInitialDomStatesToEngine();
+applyLocale(currentLocale, false);
+
+const shared = decodeSystemFromHash(window.location.hash);
+if (shared) {
+  loadSharedSystem(shared);
+} else {
+  loadPreset(CELESTIA_PRESETS[0].id);
+}
+
+// Tự động mở Onboarding Tour 3 bước lần đầu tiên (bỏ qua nếu có #sys= hoặc ?notour=1)
+if (shouldAutoStartTour(window.location.hash, window.location.search)) {
+  window.setTimeout(() => {
+    if (!commandPalette.isOpen() && helpModalEl.classList.contains('hidden')) {
+      onboardingTour.start(false);
+    }
+  }, 450);
+}
+
+// Vòng lặp mô phỏng 60fps sử dụng Fixed-Timestep Accumulator + Sticky Telemetry Flags
+let lastFrame = performance.now();
+let fpsAccum = 0;
+let fpsFrames = 0;
+let currentFps = 60;
+let hudTick = 0;
+
+function animate(now: number): void {
+  mainRafId = requestAnimationFrame(animate);
+  const rawDt = Math.max(0, Math.min(0.05, (now - lastFrame) / 1000));
+  lastFrame = now;
+
+  fpsAccum += rawDt;
+  fpsFrames++;
+  if (fpsAccum >= 0.4) {
+    currentFps = Math.round(fpsFrames / fpsAccum);
+    metricFps.textContent = String(currentFps);
+    mobileMetricFps.textContent = `${currentFps} FPS`;
+    fpsAccum = 0;
+    fpsFrames = 0;
+  }
+
+  hudTick++;
+  const snap = engine.getSnapshot();
+  const isLargeSystem = snap.count > 100;
+
+  if (hudTick % (isLargeSystem ? 20 : 8) === 0) {
+    pendingDiagnostics = true;
+  }
+  if (chkOctree.checked && hudTick % (isLargeSystem ? 4 : 2) === 0) {
+    pendingOctree = true;
+  }
+
+  if (isPlaying && !engine.isEngineLoading() && snap.count > 0) {
+    // Fixed-Timestep Accumulator chống Batch Amplification khi Worker chạy chậm trên 1.600 sao
+    const maxStepsPerDispatch = isLargeSystem ? 1 : 6;
+    if (!engine.isStepInFlight()) {
+      stepAccumulator = Math.min(
+        stepAccumulator + rawDt * 2.1 * timeScale,
+        FIXED_STEP_DT * maxStepsPerDispatch
+      );
+      const stepsToRun = Math.min(
+        maxStepsPerDispatch,
+        Math.floor(stepAccumulator / FIXED_STEP_DT)
+      );
+      if (stepsToRun > 0) {
+        const sign = reverseTime ? -1 : 1;
+        const simDt = sign * stepsToRun * FIXED_STEP_DT;
+        const substepsPerStep = isLargeSystem ? 1 : 2;
+        const totalSubsteps = Math.max(1, Math.min(16, stepsToRun * substepsPerStep));
+        const sent = engine.requestStep(
+          simDt,
+          totalSubsteps,
+          pendingDiagnostics,
+          pendingOctree,
+          chkVectors.checked
+        );
+        if (sent) {
+          stepAccumulator -= stepsToRun * FIXED_STEP_DT;
+          pendingDiagnostics = false;
+          pendingOctree = false;
+        }
+      }
+    } else {
+      // Đang in-flight: không tích lũy chồng chất gây vòng xoáy giật cục
+      stepAccumulator = Math.min(stepAccumulator, FIXED_STEP_DT);
+    }
+
+    // Đếm thời gian liên tục ổn định tua ngược Yoshida4 cho Lab Mission #3 (yêu cầu diagnostics thực tế, không fallback 0!)
+    if (
+      reverseTime &&
+      engine.config.symplecticScheme === 'yoshida4' &&
+      snap.diagnostics !== undefined &&
+      Math.abs(snap.diagnostics.energyDriftPct) < 0.15
+    ) {
+      reverseYoshidaStableSec += rawDt;
+    } else {
+      reverseYoshidaStableSec = 0;
+    }
+  }
+
+  const latest = engine.getSnapshot();
+  scene.syncSnapshot(latest, rawDt);
+
+  // Spatial 3D Doppler Audio + LIGO Gravitational-Wave Tone + Music of the Spheres Resonance Chimes
+  if (audio.isEnabled) {
+    const gwFreq = latest.gwTelemetry?.frequency ?? 0;
+    const gwAmp = latest.gwTelemetry?.amplitude ?? 0;
+    const trackedId = followingId ?? inspector.getSelectedBodyId();
+    const tracked = trackedId ? engine.getBodyById(trackedId) : null;
+    if (tracked) {
+      const camPos = scene.getCameraPosition();
+      const dx = tracked.position.x - camPos.x;
+      const dy = tracked.position.y - camPos.y;
+      const dz = tracked.position.z - camPos.z;
+      const dist = Math.hypot(dx, dy, dz) || 1;
+      const dirSign = reverseTime ? -1 : 1;
+      // Khi đang Pause đặt radialVel = 0 (tránh xoay camera quanh vật đứng yên làm lệch cao độ Doppler)
+      const radialVel = isPlaying
+        ? (dirSign * (tracked.velocity.x * dx + tracked.velocity.y * dy + tracked.velocity.z * dz)) /
+          dist
+        : 0;
+      const pan = scene.projectWorldToStereoPan(tracked.position);
+      audio.updateOrbitalDrone(
+        tracked.speed,
+        isPlaying,
+        radialVel,
+        pan,
+        reverseTime,
+        gwFreq,
+        gwAmp
+      );
+    } else {
+      audio.updateOrbitalDrone(latest.meanSpeed, isPlaying, 0, 0, reverseTime, gwFreq, gwAmp);
+    }
+
+    // Music of the Spheres: phát tiếng chuông ngũ cung mỗi khi hành tinh đi qua cận điểm (r·v đổi dấu từ âm sang dương)
+    if (isPlaying && chkResonance.checked && latest.count >= 2 && latest.count <= 40 && hudTick % 4 === 0) {
+      // Tìm vật nặng nhất làm tâm tham chiếu
+      let starIdx = 0;
+      for (let i = 1; i < latest.count; i++) {
+        if (latest.masses[i] > latest.masses[starIdx]) starIdx = i;
+      }
+      const s3 = starIdx * 3;
+      const sx = latest.positions[s3];
+      const sy = latest.positions[s3 + 1];
+      const sz = latest.positions[s3 + 2];
+      const svx = latest.velocities[s3];
+      const svy = latest.velocities[s3 + 1];
+      const svz = latest.velocities[s3 + 2];
+      const checkLimit = Math.min(latest.count, 10);
+      for (let i = 0; i < checkLimit; i++) {
+        if (i === starIdx) continue;
+        const id = latest.meta[i]?.id;
+        if (!id) continue;
+        const i3 = i * 3;
+        const rx = latest.positions[i3] - sx;
+        const ry = latest.positions[i3 + 1] - sy;
+        const rz = latest.positions[i3 + 2] - sz;
+        const vx = latest.velocities[i3] - svx;
+        const vy = latest.velocities[i3 + 1] - svy;
+        const vz = latest.velocities[i3 + 2] - svz;
+        const vr = rx * vx + ry * vy + rz * vz;
+        const prev = lastRadialSignByBody.get(id);
+        if (prev !== undefined && prev < 0 && vr >= 0) {
+          const pan = scene.projectWorldToStereoPan({
+            x: latest.positions[i3],
+            y: latest.positions[i3 + 1],
+            z: latest.positions[i3 + 2]
+          });
+          audio.playResonanceChime(i, pan);
+        }
+        lastRadialSignByBody.set(id, vr);
+      }
+    }
+  }
+
+  // Cập nhật đồng hồ REC nếu đang quay video WebM/MP4
+  if (videoRecorder.isRecording && hudTick % 10 === 0) {
+    const sec = Math.floor(videoRecorder.elapsedSeconds);
+    const mm = String(Math.floor(sec / 60)).padStart(2, '0');
+    const ss = String(sec % 60).padStart(2, '0');
+    recTimerEl.textContent = `REC ${mm}:${ss}`;
+  }
+
+  if (hudTick % 8 === 0) {
+    metricTime.textContent = `t = ${latest.elapsedTime.toFixed(2)}`;
+    metricBodies.textContent = latest.count.toLocaleString('vi-VN');
+    mobileMetricBodies.textContent = `${latest.count.toLocaleString('vi-VN')} vật`;
+    if (latest.diagnostics) {
+      metricEnergy.textContent = latest.diagnostics.totalEnergy.toFixed(1);
+    }
+    const algoShort = latest.algorithm === 'barnes-hut' ? 'Barnes-Hut' : 'Direct';
+    const algoName = latest.algorithm === 'barnes-hut' ? 'Barnes-Hut' : 'Direct O(N²)';
+    const modeTag = latest.usingWorker ? 'Worker' : 'Main';
+    metricEngine.textContent = `${algoName} • ${modeTag} (${latest.stepMs.toFixed(1)}ms)`;
+    mobileMetricAlgo.textContent = `${algoShort} ${latest.stepMs.toFixed(1)}ms`;
+    const gpuTel = scene.getRenderTelemetry();
+    const tierName =
+      gpuTel.qualityTier === 'eco'
+        ? 'Eco'
+        : gpuTel.qualityTier === 'ultra'
+          ? 'Ultra'
+          : 'Balanced';
+    labelQuality.textContent = `${tierName} • ${Math.round(gpuTel.resolutionScale * 100)}% • ${gpuTel.drawCalls}DC`;
+  }
+
+  if (hudTick % 12 === 0) {
+    inspector.updateLiveTick();
+    if (!sidebarEl.classList.contains('collapsed')) {
+      const metaNodes = bodyListEl.querySelectorAll<HTMLElement>('[data-meta-for]');
+      for (const node of metaNodes) {
+        const id = node.dataset.metaFor;
+        if (!id) continue;
+        const b = engine.getBodyById(id);
+        if (b) {
+          node.textContent = `m=${formatBodyMass(b.mass)} • r=${b.radius.toFixed(2)} • v=${b.speed.toFixed(1)}`;
+        }
+      }
+    }
+    evaluateLabMissions();
+  }
+}
+
+mainRafId = requestAnimationFrame(animate);

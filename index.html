@@ -1,0 +1,911 @@
+<!doctype html>
+<html lang="vi">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Celestia Lab v5.1 — 3D Astrophysics Sandbox | DevOrbit</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body>
+    <div id="app" class="app-shell" data-workspace-mode="explorer">
+      <div
+        id="viewport"
+        class="viewport"
+        role="region"
+        aria-label="Không gian mô phỏng quỹ đạo 3D tương tác"
+        data-i18n-aria="app.viewportAria"
+      ></div>
+      <p class="sr-only" data-i18n="app.srHelp">
+        Khung mô phỏng N-Body 3D. Nhấn chuột trái vào bất kỳ thiên thể nào để mở Body Inspector, dùng bảng điều khiển bên phải để chọn kịch bản mẫu, hoặc bấm phím ? để xem danh sách phím tắt.
+      </p>
+
+      <!-- Nút thoát nhanh khi đang ở Cinema / Zen Mode (Phím H) -->
+      <button
+        id="btn-exit-zen"
+        class="btn btn-secondary zen-exit-btn hidden"
+        type="button"
+        aria-label="Thoát chế độ rạp chiếu (Phím H)"
+        data-i18n-aria="app.exitZenAria"
+      >
+        <span class="icon-slot" data-icon="zen"></span>
+        <span data-i18n="app.exitZen">Hiện giao diện (H)</span>
+      </button>
+
+      <!-- Top HUD bar -->
+      <header id="top-bar" class="top-bar">
+        <div class="brand">
+          <span class="brand-mark" id="brand-icon" aria-hidden="true"></span>
+          <div>
+            <h1>Celestia Lab</h1>
+            <p class="subtitle" data-i18n="app.subtitle">3D Astrophysics Sandbox • v5.1</p>
+          </div>
+        </div>
+
+        <div class="telemetry-strip" role="region" aria-label="Thông số đo lường mô phỏng" data-i18n-aria="metric.regionAria">
+          <div class="metric">
+            <span class="metric-label" data-i18n="metric.time">Thời gian mô phỏng</span>
+            <span class="metric-value" id="metric-time">t = 0.00</span>
+          </div>
+          <div class="metric">
+            <span class="metric-label" data-i18n="metric.bodies">Thiên thể</span>
+            <span class="metric-value" id="metric-bodies">0</span>
+          </div>
+          <div class="metric">
+            <span class="metric-label" data-i18n="metric.energy">Tổng năng lượng</span>
+            <span class="metric-value" id="metric-energy">0.0</span>
+          </div>
+          <div class="metric metric-wide">
+            <span class="metric-label" data-i18n="metric.engine">Động cơ vật lý</span>
+            <span class="metric-value metric-engine" id="metric-engine">Direct O(N²)</span>
+          </div>
+          <div class="metric">
+            <span class="metric-label" data-i18n="metric.fps">FPS</span>
+            <span class="metric-value" id="metric-fps">60</span>
+          </div>
+        </div>
+
+        <div class="top-actions">
+          <button
+            id="btn-mode-toggle"
+            class="btn btn-secondary btn-mode-pill"
+            type="button"
+            aria-pressed="false"
+            aria-label="Chuyển đổi giữa chế độ Khám phá đơn giản và Phòng thí nghiệm Pro Lab"
+            title="Chuyển chế độ Explorer / Pro Lab"
+            data-i18n-aria="top.modeAria"
+            data-i18n-title="top.modeTitle"
+          >
+            <span class="icon-slot" data-icon="layers"></span>
+            <span id="mode-toggle-label">Khám phá</span>
+          </button>
+          <button
+            id="btn-lang-toggle"
+            class="btn btn-secondary btn-lang-pill"
+            type="button"
+            aria-label="Chuyển đổi ngôn ngữ Tiếng Việt / English"
+            title="Đổi ngôn ngữ (VI / EN)"
+            data-i18n-aria="top.langAria"
+            data-i18n-title="top.langTitle"
+          >
+            <span class="icon-slot" data-icon="globe"></span>
+            <span id="lang-toggle-label">VI</span>
+          </button>
+          <button
+            id="btn-cmd-palette"
+            class="btn btn-icon hide-xs"
+            type="button"
+            aria-label="Mở bảng lệnh nhanh Command Palette (Ctrl+K)"
+            title="Bảng lệnh nhanh (Ctrl+K)"
+            data-i18n-aria="top.cmdAria"
+            data-i18n-title="top.cmdTitle"
+          >
+            <span class="icon-slot" data-icon="command"></span>
+          </button>
+          <button
+            id="btn-missions"
+            class="btn btn-secondary btn-missions"
+            type="button"
+            aria-pressed="false"
+            aria-controls="mission-card"
+            aria-label="Mở học viện thí nghiệm thiên văn (Phím L)"
+            title="Học viện Thí Nghiệm (Phím L)"
+            data-i18n-aria="top.missionsAria"
+            data-i18n-title="top.missionsTitle"
+          >
+            <span class="icon-slot" data-icon="trophy"></span>
+            <span class="mission-pill-count" id="mission-count-badge">0/5</span>
+          </button>
+          <button
+            id="btn-auto-orbit"
+            class="btn btn-icon hide-xs"
+            type="button"
+            aria-pressed="false"
+            aria-label="Bật/tắt tự xoay camera điện ảnh (Phím O)"
+            title="Tự xoay camera điện ảnh (Phím O)"
+            data-i18n-aria="top.autoOrbitAria"
+            data-i18n-title="top.autoOrbitTitle"
+          >
+            <span class="icon-slot" data-icon="autoOrbit"></span>
+          </button>
+          <button
+            id="btn-zen"
+            class="btn btn-icon hide-xs"
+            type="button"
+            aria-pressed="false"
+            aria-label="Chế độ rạp chiếu Zen ẩn toàn bộ giao diện (Phím H)"
+            title="Chế độ Zen / Ẩn toàn bộ HUD (Phím H)"
+            data-i18n-aria="top.zenAria"
+            data-i18n-title="top.zenTitle"
+          >
+            <span class="icon-slot" data-icon="zen"></span>
+          </button>
+          <button
+            id="btn-snapshot"
+            class="btn btn-icon hide-xs"
+            type="button"
+            aria-label="Chụp ảnh khung hình 3D dạng PNG"
+            title="Chụp ảnh PNG sạch (ẩn HUD)"
+            data-i18n-aria="top.snapshotAria"
+            data-i18n-title="top.snapshotTitle"
+          >
+            <span class="icon-slot" data-icon="camera"></span>
+          </button>
+          <button
+            id="btn-record"
+            class="btn btn-icon btn-record hide-xs"
+            type="button"
+            aria-pressed="false"
+            aria-label="Quay video WebM/MP4 60fps kèm âm thanh 3D từ khung hình 3D"
+            title="Quay video WebM/MP4 60fps (+ âm thanh 3D)"
+            data-i18n-aria="top.recordAria"
+            data-i18n-title="top.recordTitle"
+          >
+            <span class="icon-slot" id="record-icon" data-icon="video"></span>
+          </button>
+          <button
+            id="btn-audio"
+            class="btn btn-secondary btn-audio"
+            type="button"
+            aria-pressed="false"
+            aria-label="Bật hoặc tắt âm thanh không gian"
+            title="Âm thanh 3D Doppler & Va chạm (Phím M)"
+            data-i18n-aria="top.audioAria"
+            data-i18n-title="top.audioTitle"
+          >
+            <span class="icon-slot" id="audio-icon" data-icon="volumeOff"></span>
+            <span class="btn-label-desktop" id="audio-label" data-i18n="top.audioLabel">Âm thanh</span>
+          </button>
+          <button
+            id="btn-share"
+            class="btn btn-secondary"
+            type="button"
+            aria-label="Sao chép đường dẫn chia sẻ hệ hành tinh"
+            title="Sao chép đường dẫn chia sẻ hệ hành tinh (tối đa 40 vật)"
+            data-i18n-aria="top.shareAria"
+            data-i18n-title="top.shareTitle"
+          >
+            <span class="icon-slot" data-icon="share"></span>
+            <span class="btn-label-desktop" data-i18n="top.shareLabel">Chia sẻ</span>
+          </button>
+          <button
+            id="btn-help"
+            class="btn btn-icon hide-xs"
+            type="button"
+            aria-label="Hướng dẫn & phím tắt"
+            title="Hướng dẫn nhanh & Phím tắt (Phím ?)"
+            data-i18n-aria="top.helpAria"
+            data-i18n-title="top.helpTitle"
+          >
+            <span class="icon-slot" data-icon="help"></span>
+          </button>
+          <button
+            id="btn-toggle-sidebar"
+            class="btn btn-icon"
+            type="button"
+            aria-controls="sidebar"
+            aria-label="Ẩn/hiện bảng điều khiển"
+            aria-expanded="true"
+            data-i18n-aria="top.sidebarAria"
+          >
+            <span class="icon-slot" data-icon="panel"></span>
+          </button>
+        </div>
+      </header>
+
+      <!-- Mobile mini-telemetry pill -->
+      <div class="mobile-telemetry" id="mobile-telemetry" role="region" aria-label="Thông số nhanh" data-i18n-aria="metric.quickAria">
+        <span id="mobile-metric-bodies">0 vật</span>
+        <span aria-hidden="true">•</span>
+        <span id="mobile-metric-algo">Direct</span>
+        <span aria-hidden="true">•</span>
+        <span id="mobile-metric-fps">60 FPS</span>
+      </div>
+
+      <!-- Floating Recording Badge -->
+      <div id="rec-badge" class="rec-badge hidden" role="status" aria-live="polite">
+        <span class="rec-dot" aria-hidden="true"></span>
+        <span id="rec-timer">REC 00:00</span>
+      </div>
+
+      <!-- Floating Predicted Orbit HUD -->
+      <div id="orbit-preview-hud" class="orbit-preview-hud" aria-live="polite" aria-hidden="true">
+        <span class="orbit-dot" id="orbit-preview-dot"></span>
+        <span class="orbit-status" id="orbit-preview-status">Quỹ đạo dự đoán (80 bước)</span>
+        <span class="orbit-metrics" id="orbit-preview-metrics">v = 0.00</span>
+      </div>
+
+      <!-- Interactive Guided Lab Missions Card (Phím L) -->
+      <section
+        id="mission-card"
+        class="mission-card hidden"
+        aria-label="Nhiệm vụ phòng thí nghiệm thiên văn"
+        data-i18n-aria="mission.cardAria"
+      >
+        <div class="mission-head">
+          <div class="mission-title-wrap">
+            <span class="icon-slot" data-icon="trophy"></span>
+            <h2 data-i18n="mission.sectionTitle">Học viện Thiên văn (5 Lab)</h2>
+          </div>
+          <div class="mission-head-actions">
+            <button
+              id="btn-reset-missions"
+              class="mini-btn"
+              type="button"
+              aria-label="Đặt lại toàn bộ tiến độ nhiệm vụ"
+              title="Đặt lại tiến độ Học viện"
+              data-i18n-aria="mission.resetAria"
+              data-i18n-title="mission.resetTitle"
+            >
+              <span class="icon-slot" data-icon="reset"></span>
+            </button>
+            <button
+              id="btn-close-missions"
+              class="mini-btn"
+              type="button"
+              aria-label="Đóng bảng nhiệm vụ"
+              title="Đóng (L)"
+              data-i18n-aria="mission.closeAria"
+              data-i18n-title="mission.closeTitle"
+            >
+              <span class="icon-slot" data-icon="close"></span>
+            </button>
+          </div>
+        </div>
+        <div id="mission-tabs" class="mission-tabs" role="tablist" aria-label="Chọn nhiệm vụ" data-i18n-aria="mission.tabsAria"></div>
+        <div id="mission-tabpanel" class="mission-body" role="tabpanel">
+          <div class="mission-meta-row">
+            <strong id="mission-active-title">Nhiệm vụ</strong>
+            <div class="mission-badges-wrap">
+              <span id="mission-active-medal" class="medal-badge hidden"></span>
+              <span id="mission-active-badge" class="preset-tag">Lab</span>
+            </div>
+          </div>
+          <p id="mission-active-goal" class="mission-goal"></p>
+          <div
+            id="mission-bar-wrap"
+            class="mission-bar-wrap"
+            role="progressbar"
+            aria-label="Tiến độ hoàn thành nhiệm vụ"
+            data-i18n-aria="mission.progressAria"
+            aria-valuemin="0"
+            aria-valuemax="100"
+            aria-valuenow="0"
+          >
+            <div id="mission-bar-fill" class="mission-bar-fill" style="width: 0%"></div>
+          </div>
+          <p id="mission-active-status" class="mission-status"></p>
+          <p id="mission-active-hint" class="mission-hint"></p>
+          <button id="btn-mission-preset" class="btn btn-secondary btn-sm full-width" type="button" data-i18n="mission.loadPreset">
+            Nạp kịch bản gợi ý cho thí nghiệm này
+          </button>
+        </div>
+      </section>
+
+      <!-- Interactive 3D Body Inspector Drawer -->
+      <section
+        id="body-inspector"
+        class="inspector-card hidden"
+        aria-label="Trình kiểm tra & điều khiển thiên thể"
+        data-i18n-aria="insp.aria"
+      >
+        <div class="inspector-head">
+          <div class="inspector-title-wrap">
+            <span id="insp-dot" class="body-dot"></span>
+            <div>
+              <h2 id="insp-title">Thiên thể</h2>
+              <p id="insp-live-meta" class="inspector-sub">v = 0.00 • |r| = 0.0</p>
+            </div>
+          </div>
+          <button
+            id="insp-close"
+            class="mini-btn"
+            type="button"
+            aria-label="Đóng Body Inspector"
+            title="Đóng (Esc)"
+            data-i18n-aria="insp.closeAria"
+            data-i18n-title="insp.closeTitle"
+          >
+            <span class="icon-slot" data-icon="close"></span>
+          </button>
+        </div>
+
+        <div class="inspector-body">
+          <!-- Live Keplerian Orbital Elements HUD (Pro Lab) -->
+          <div id="insp-kepler-box" class="kepler-box hidden" data-pro-only role="region" aria-label="Thông số quỹ đạo Keplerian" data-i18n-aria="insp.keplerAria">
+            <div class="kepler-head">
+              <span id="insp-kepler-primary">Quanh: Helios</span>
+              <span id="insp-kepler-type" class="kepler-badge">Elliptic</span>
+            </div>
+            <div class="kepler-grid">
+              <div><span>a</span><strong id="insp-k-a">—</strong></div>
+              <div><span>e</span><strong id="insp-k-e">—</strong></div>
+              <div><span>i</span><strong id="insp-k-i">—</strong></div>
+              <div><span>T</span><strong id="insp-k-t">—</strong></div>
+              <div><span>PE / AP</span><strong id="insp-k-ap">—</strong></div>
+              <div><span>R_Hill</span><strong id="insp-k-hill">—</strong></div>
+            </div>
+          </div>
+
+          <div class="insp-name-row">
+            <label class="sr-only" for="insp-name" data-i18n="insp.nameSr">Tên thiên thể</label>
+            <input id="insp-name" type="text" maxlength="24" placeholder="Tên thiên thể" data-i18n-placeholder="insp.namePlaceholder" />
+            <label class="sr-only" for="insp-color" data-i18n="insp.colorSr">Màu sắc</label>
+            <input id="insp-color" type="color" value="#38bdf8" title="Đổi màu thiên thể" data-i18n-title="insp.colorTitle" />
+          </div>
+
+          <label class="field">
+            <span class="field-header">
+              <span data-i18n="insp.mass">Khối lượng</span>
+              <strong id="insp-mass-label">2.5</strong>
+            </span>
+            <input id="insp-mass" type="range" min="0.1" max="1500" step="0.1" value="2.5" />
+          </label>
+
+          <label class="field">
+            <span class="field-header">
+              <span data-i18n="insp.radius">Bán kính</span>
+              <strong id="insp-radius-label">0.85</strong>
+            </span>
+            <input id="insp-radius" type="range" min="0.25" max="5.5" step="0.05" value="0.85" />
+          </label>
+
+          <div class="insp-vel-row">
+            <button id="insp-brake" class="btn btn-secondary btn-sm" type="button" title="Giảm 25% vận tốc" data-i18n-title="insp.brakeTitle" data-i18n="insp.brake">
+              ×0.75 Phanh
+            </button>
+            <button
+              id="insp-circular"
+              class="btn btn-primary btn-sm"
+              type="button"
+              title="Tự động tính vận tốc quỹ đạo tròn quanh thiên thể hút chi phối"
+              data-i18n-title="insp.circularTitle"
+              data-i18n="insp.circular"
+            >
+              Quỹ đạo tròn
+            </button>
+            <button id="insp-boost" class="btn btn-secondary btn-sm" type="button" title="Tăng 25% vận tốc" data-i18n-title="insp.boostTitle" data-i18n="insp.boost">
+              ×1.25 Tăng
+            </button>
+          </div>
+
+          <!-- Hohmann Transfer & Delta-V Burn Studio (Pro Lab) -->
+          <div id="insp-hohmann-box" class="hohmann-box hidden" data-pro-only role="region" aria-label="Hoạch định chuyển quỹ đạo Hohmann" data-i18n-aria="insp.hohmannAria">
+            <div class="hohmann-head">
+              <span class="icon-slot" data-icon="rocket"></span>
+              <span data-i18n="insp.hohmannTitle">Chuyển Quỹ Đạo Hohmann (Δv)</span>
+            </div>
+            <div class="hohmann-row">
+              <label class="sr-only" for="insp-hohmann-target" data-i18n="insp.hohmannTargetSr">Mục tiêu quỹ đạo</label>
+              <select id="insp-hohmann-target" class="hohmann-select"></select>
+            </div>
+            <p id="insp-hohmann-summary" class="hohmann-summary" data-i18n="insp.hohmannEmpty">Chọn mục tiêu để tính Δv₁, Δv₂ &amp; thời gian bay.</p>
+            <div class="hohmann-actions">
+              <button id="insp-hohmann-preview" class="btn btn-secondary btn-sm" type="button" aria-pressed="false" data-i18n="insp.hohmannPreview">
+                Xem trước 3D
+              </button>
+              <button id="insp-hohmann-burn" class="btn btn-primary btn-sm" type="button">
+                <span class="icon-slot" data-icon="rocket"></span>
+                <span data-i18n="insp.hohmannBurn">Đốt Δv₁</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="insp-trigger-row">
+            <button id="insp-follow" class="btn btn-secondary btn-sm" type="button" aria-pressed="false">
+              <span class="icon-slot" data-icon="target"></span>
+              <span id="insp-follow-label" data-i18n="insp.follow">Bám camera</span>
+            </button>
+            <button
+              id="insp-supernova"
+              class="btn btn-accent btn-sm"
+              type="button"
+              title="Nổ thành các mảnh tàn dư bảo toàn tuyệt đối khối lượng & động lượng"
+              data-i18n-title="insp.supernovaTitle"
+            >
+              <span class="icon-slot" data-icon="spark"></span>
+              <span data-i18n="insp.supernova">Siêu tân tinh</span>
+            </button>
+            <button
+              id="insp-collapse"
+              class="btn btn-danger-soft btn-sm"
+              type="button"
+              title="Nén sụp đổ thành Hố đen tại chỗ"
+              data-i18n-title="insp.collapseTitle"
+              data-i18n="insp.collapse"
+            >
+              Sụp Hố đen
+            </button>
+            <button id="insp-delete" class="btn btn-danger-soft btn-sm" type="button" aria-label="Xóa thiên thể" data-i18n-aria="insp.deleteAria">
+              <span class="icon-slot" data-icon="trash"></span>
+              <span data-i18n="insp.delete">Xóa</span>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Control Sidebar -->
+      <aside id="sidebar" class="sidebar" aria-label="Bảng điều khiển mô phỏng" data-i18n-aria="side.aria">
+        <div id="explorer-upgrade-banner" class="explorer-banner">
+          <div class="explorer-banner-text">
+            <strong data-i18n="mode.explorerBadge">Chế độ Khám phá</strong>
+            <span data-i18n="mode.explorerDesc">Đang ẩn các công cụ vật lý chuyên sâu để giao diện thoáng gọn.</span>
+          </div>
+          <button id="btn-explorer-to-pro" class="btn btn-primary btn-sm" type="button">
+            <span class="icon-slot" data-icon="layers"></span>
+            <span data-i18n="mode.upgradeBtn">Mở Pro Lab</span>
+          </button>
+        </div>
+
+        <section class="panel-section">
+          <h2 data-i18n="side.presets">Kịch bản mẫu (Presets)</h2>
+          <div id="preset-list" class="preset-grid"></div>
+        </section>
+
+        <section class="panel-section">
+          <h2 data-i18n="side.controls">Điều khiển thời gian &amp; Vật lý</h2>
+          <div class="btn-row-3">
+            <button id="btn-play" class="btn btn-primary" type="button" aria-pressed="true">
+              <span class="icon-slot" data-icon="pause"></span>
+              <span data-i18n="side.pause">Dừng</span>
+            </button>
+            <button
+              id="btn-reverse"
+              class="btn btn-secondary"
+              type="button"
+              aria-pressed="false"
+              data-pro-only
+              title="Tua ngược thời gian để kiểm chứng tính thuận nghịch Symplectic (Phím T)"
+              data-i18n-title="side.reverseTitle"
+            >
+              <span class="icon-slot" data-icon="rewind"></span>
+              <span data-i18n="side.reverse">Tua ngược</span>
+            </button>
+            <button id="btn-reset" class="btn btn-secondary" type="button">
+              <span class="icon-slot" data-icon="reset"></span>
+              <span data-i18n="side.reset">Đặt lại</span>
+            </button>
+          </div>
+
+          <div class="btn-row-2" data-pro-only>
+            <button id="btn-undo" class="btn btn-secondary btn-sm" type="button" disabled title="Hoàn tác trạng thái trước (Ctrl+Z)" data-i18n-title="side.undoTitle">
+              <span class="icon-slot" data-icon="undo"></span>
+              <span data-i18n="side.undo">Hoàn tác</span>
+            </button>
+            <button id="btn-redo" class="btn btn-secondary btn-sm" type="button" disabled title="Làm lại trạng thái vừa hoàn tác (Ctrl+Y)" data-i18n-title="side.redoTitle">
+              <span class="icon-slot" data-icon="redo"></span>
+              <span data-i18n="side.redo">Làm lại</span>
+            </button>
+          </div>
+
+          <label class="field">
+            <span class="field-header">
+              <span data-i18n="side.speed">Tốc độ thời gian</span>
+              <strong id="label-speed">1.0x</strong>
+            </span>
+            <input id="input-speed" type="range" min="0.1" max="8" step="0.1" value="1" />
+          </label>
+
+          <label class="field" data-pro-only>
+            <span class="field-header">
+              <span data-i18n="side.gravity">Hằng số hấp dẫn (G)</span>
+              <strong id="label-gravity">1.00</strong>
+            </span>
+            <input id="input-gravity" type="range" min="0.2" max="3" step="0.05" value="1" />
+          </label>
+
+          <div class="field" data-pro-only>
+            <span class="field-header">
+              <span data-i18n="side.scheme">Bộ tích phân Symplectic</span>
+              <strong id="label-scheme">Verlet (Bậc 2)</strong>
+            </span>
+            <div class="segmented-control cols-2" role="group" aria-label="Chọn bộ tích phân Symplectic">
+              <button type="button" class="seg-btn active" data-scheme="verlet" aria-pressed="true" data-i18n="side.schemeVerlet">Verlet Bậc 2</button>
+              <button type="button" class="seg-btn" data-scheme="yoshida4" aria-pressed="false" data-i18n="side.schemeYoshida">Yoshida Bậc 4</button>
+            </div>
+          </div>
+
+          <div class="field" data-pro-only>
+            <span class="field-header">
+              <span data-i18n="side.integrator">Thuật toán lực hấp dẫn</span>
+              <strong id="label-integrator">Tự động</strong>
+            </span>
+            <div class="segmented-control" role="group" aria-label="Chọn thuật toán vật lý">
+              <button type="button" class="seg-btn active" data-integrator="auto" aria-pressed="true" data-i18n="side.intAuto">Tự động</button>
+              <button type="button" class="seg-btn" data-integrator="direct" aria-pressed="false" data-i18n="side.intDirect">Direct</button>
+              <button type="button" class="seg-btn" data-integrator="barnes-hut" aria-pressed="false" data-i18n="side.intBh">Barnes-Hut</button>
+            </div>
+          </div>
+
+          <label class="field" data-pro-only>
+            <span class="field-header">
+              <span data-i18n="side.theta">Góc mở Barnes-Hut (θ)</span>
+              <strong id="label-theta">0.65</strong>
+            </span>
+            <input id="input-theta" type="range" min="0.2" max="1.2" step="0.05" value="0.65" />
+          </label>
+
+          <div class="toggle-grid">
+            <label class="checkbox-field">
+              <input id="chk-trails" type="checkbox" checked />
+              <span data-i18n="side.chkTrails">Quỹ đạo (Trails)</span>
+            </label>
+            <label class="checkbox-field">
+              <input id="chk-collisions" type="checkbox" checked />
+              <span data-i18n="side.chkCollisions">Va chạm gộp khối</span>
+            </label>
+            <label class="checkbox-field" data-pro-only>
+              <input id="chk-relativity" type="checkbox" />
+              <span data-i18n="side.chkRelativity">Tương đối rộng GR</span>
+            </label>
+            <label class="checkbox-field" data-pro-only>
+              <input id="chk-gw" type="checkbox" />
+              <span data-i18n="side.chkGw">Sóng hấp dẫn 2.5PN</span>
+            </label>
+            <label class="checkbox-field" data-pro-only>
+              <input id="chk-tidal" type="checkbox" />
+              <span data-i18n="side.chkTidal">Xé thủy triều Roche</span>
+            </label>
+            <label class="checkbox-field">
+              <input id="chk-habitable" type="checkbox" />
+              <span data-i18n="side.chkHabitable">Vùng sự sống HZ</span>
+            </label>
+            <label class="checkbox-field" data-pro-only>
+              <input id="chk-synodic" type="checkbox" />
+              <span data-i18n="side.chkSynodic">L1–L5 / Hill / Roche</span>
+            </label>
+            <label class="checkbox-field" data-pro-only>
+              <input id="chk-corotating" type="checkbox" />
+              <span data-i18n="side.chkCoRotating">Camera Đồng Quay</span>
+            </label>
+            <label class="checkbox-field" data-pro-only>
+              <input id="chk-vectors" type="checkbox" />
+              <span data-i18n="side.chkVectors">Vector 3D (V / F)</span>
+            </label>
+            <label class="checkbox-field">
+              <input id="chk-asteroid-belt" type="checkbox" checked />
+              <span data-i18n="side.chkAsteroidBelt">Vành đai Tiểu hành tinh</span>
+            </label>
+            <label class="checkbox-field" data-pro-only>
+              <input id="chk-shaders" type="checkbox" checked />
+              <span data-i18n="side.chkShaders">Shaders GLSL</span>
+            </label>
+            <label class="checkbox-field" data-pro-only>
+              <input id="chk-predict" type="checkbox" checked />
+              <span data-i18n="side.chkPredict">Dự đoán 80 bước</span>
+            </label>
+            <label class="checkbox-field">
+              <input id="chk-gravity-well" type="checkbox" checked />
+              <span data-i18n="side.chkGravityWell">Lưới không-thời gian</span>
+            </label>
+            <label class="checkbox-field" data-pro-only>
+              <input id="chk-octree" type="checkbox" />
+              <span data-i18n="side.chkOctree">Khung Octree 3D</span>
+            </label>
+          </div>
+
+          <div class="field" data-pro-only>
+            <span class="field-header">
+              <span data-i18n="side.quality">Chất lượng đồ họa (GPU)</span>
+              <strong id="label-quality">Balanced • 100%</strong>
+            </span>
+            <div class="segmented-control" role="group" aria-label="Chọn mức chất lượng đồ họa">
+              <button type="button" class="seg-btn" data-quality="eco" aria-pressed="false">Eco</button>
+              <button type="button" class="seg-btn active" data-quality="balanced" aria-pressed="true">Balanced</button>
+              <button type="button" class="seg-btn" data-quality="ultra" aria-pressed="false">Ultra</button>
+            </div>
+          </div>
+        </section>
+
+        <section class="panel-section" data-pro-only>
+          <div class="section-head">
+            <h2 data-i18n="side.telemetry">Telemetry Studio (Live)</h2>
+            <button id="btn-export-csv" class="btn-link" type="button" title="Tải bảng dữ liệu đo đạc dạng CSV" data-i18n-title="side.exportCsvTitle" data-i18n="side.exportCsv">
+              Xuất CSV
+            </button>
+          </div>
+          <div class="segmented-control" role="group" aria-label="Chế độ biểu đồ đo đạc">
+            <button type="button" class="seg-btn active" data-chart-mode="energy" aria-pressed="true" data-i18n="side.chartEnergy">Năng lượng</button>
+            <button type="button" class="seg-btn" data-chart-mode="gw" aria-pressed="false" data-i18n="side.chartGw">Sóng GW</button>
+            <button type="button" class="seg-btn" data-chart-mode="phase" aria-pressed="false" data-i18n="side.chartPhase">Phase-Space</button>
+          </div>
+          <canvas
+            id="energy-chart"
+            class="energy-chart"
+            role="img"
+            width="292"
+            height="92"
+            aria-label="Biểu đồ trực quan năng lượng, sóng hấp dẫn LIGO và không gian pha quỹ đạo theo thời gian"
+            data-i18n-aria="side.chartAria"
+          ></canvas>
+          <div class="diag-grid">
+            <div class="diag-pill">
+              <span data-i18n="side.diagDrift">Trôi ΔE</span>
+              <strong id="diag-drift">0.000%</strong>
+            </div>
+            <div class="diag-pill">
+              <span data-i18n="side.diagVirial">Virial 2K/|U|</span>
+              <strong id="diag-virial">1.00</strong>
+            </div>
+            <div class="diag-pill">
+              <span data-i18n="side.diagGw">GW |h| / GPU</span>
+              <strong id="diag-angular">0.00</strong>
+            </div>
+          </div>
+        </section>
+
+        <section class="panel-section">
+          <h2 data-i18n="side.audioTitle">Âm thanh 3D &amp; LIGO Chirp</h2>
+          <p class="hint" data-i18n="side.audioHint">
+            Doppler hướng tâm, tổng hợp LIGO Chirp khi Hố đen sáp nhập &amp; ghép thẳng âm thanh 3D vào Video quay.
+          </p>
+          <label class="field">
+            <span class="field-header">
+              <span data-i18n="side.volume">Âm lượng tổng</span>
+              <strong id="label-volume">60%</strong>
+            </span>
+            <input id="input-volume" type="range" min="0" max="1" step="0.05" value="0.6" />
+          </label>
+          <label class="checkbox-field">
+            <input id="chk-resonance" type="checkbox" />
+            <span data-i18n="side.resonance">Hòa âm Quỹ đạo (Music of the Spheres)</span>
+          </label>
+        </section>
+
+        <section class="panel-section">
+          <h2 data-i18n="side.spawnTitle">Tạo thiên thể mới (H-R Templates)</h2>
+          <p class="hint" data-i18n="side.spawnHint">Chọn mẫu thiên thể hoặc tùy chỉnh, rồi kéo thả kiểu ná cao su để xem dự đoán 80 bước trước khi phóng.</p>
+
+          <div class="hr-template-grid" role="group" aria-label="Mẫu thiên thể nhanh theo biểu đồ H-R">
+            <button type="button" class="hr-chip" data-hr="rocky" aria-pressed="false" data-i18n="side.hrRocky">Đá (Terra)</button>
+            <button type="button" class="hr-chip" data-hr="comet" aria-pressed="false" data-i18n="side.hrComet">Sao chổi</button>
+            <button type="button" class="hr-chip" data-hr="gas" aria-pressed="false" data-i18n="side.hrGas">Khí (Jove)</button>
+            <button type="button" class="hr-chip" data-hr="red-dwarf" aria-pressed="false" data-i18n="side.hrRedDwarf">Lùn đỏ M</button>
+            <button type="button" class="hr-chip" data-hr="blue-giant" aria-pressed="false" data-i18n="side.hrBlueGiant">Sao xanh O</button>
+            <button type="button" class="hr-chip" data-hr="blackhole" aria-pressed="false" data-i18n="side.hrBlackhole">Hố đen</button>
+          </div>
+
+          <div class="segmented-control" role="group" aria-label="Loại thiên thể tạo mới">
+            <button type="button" class="seg-btn active" data-spawn-kind="planet" aria-pressed="true" data-i18n="side.kindPlanet">Hành tinh</button>
+            <button type="button" class="seg-btn" data-spawn-kind="star" aria-pressed="false" data-i18n="side.kindStar">Ngôi sao</button>
+            <button type="button" class="seg-btn" data-spawn-kind="blackhole" aria-pressed="false" data-i18n="side.kindBlackhole">Hố đen</button>
+          </div>
+
+          <button id="btn-spawn-mode" class="btn btn-accent full-width" type="button" aria-pressed="false">
+            <span class="icon-slot" data-icon="plus"></span>
+            <span id="spawn-mode-label">Bật chế độ phóng hành tinh</span>
+          </button>
+
+          <div class="spawn-controls">
+            <label class="field">
+              <span class="field-header">
+                <span data-i18n="side.spawnMass">Khối lượng</span>
+                <strong id="label-spawn-mass">2.5</strong>
+              </span>
+              <input id="input-spawn-mass" type="range" min="0.1" max="900" step="0.1" value="2.5" />
+            </label>
+            <label class="field">
+              <span class="field-header">
+                <span data-i18n="side.spawnRadius">Bán kính</span>
+                <strong id="label-spawn-radius">0.85</strong>
+              </span>
+              <input id="input-spawn-radius" type="range" min="0.35" max="4.0" step="0.05" value="0.85" />
+            </label>
+            <div class="color-row">
+              <label for="input-spawn-color" data-i18n="side.spawnColor">Màu sắc / Phổ nhiệt</label>
+              <input id="input-spawn-color" type="color" value="#38bdf8" />
+            </div>
+          </div>
+        </section>
+
+        <section class="panel-section" data-pro-only>
+          <h2 data-i18n="side.storageTitle">Lưu trữ, Bookmarks &amp; Studio</h2>
+          <p class="hint" data-i18n="side.storageHint">Lưu mốc Scene Bookmarks so sánh A/B tức thì, xuất/nhập .celestia.json v5 hoặc quay Video WebM/MP4 60fps có âm thanh 3D.</p>
+          <div class="bookmark-bar">
+            <label class="sr-only" for="input-bookmark-name">Tên mốc lưu (Bookmark)</label>
+            <input id="input-bookmark-name" type="text" maxlength="40" placeholder="Tên mốc (vd: Trước va chạm)..." data-i18n-placeholder="side.bmPlaceholder" />
+            <button id="btn-save-bookmark" class="btn btn-secondary btn-sm" type="button" title="Lưu trạng thái hiện tại vào Bookmarks" data-i18n-title="side.bmSaveTitle">
+              <span class="icon-slot" data-icon="bookmark"></span>
+              <span data-i18n="side.bmSave">Lưu mốc</span>
+            </button>
+          </div>
+          <ul id="bookmark-list" class="bookmark-list hidden" aria-label="Danh sách Scene Bookmarks"></ul>
+          <div class="btn-row-2">
+            <button id="btn-export-json" class="btn btn-secondary btn-sm" type="button">
+              <span class="icon-slot" data-icon="download"></span>
+              <span data-i18n="side.exportJson">Xuất JSON</span>
+            </button>
+            <button id="btn-import-json" class="btn btn-secondary btn-sm" type="button">
+              <span class="icon-slot" data-icon="upload"></span>
+              <span data-i18n="side.importJson">Nhập JSON</span>
+            </button>
+            <button id="btn-record-side" class="btn btn-secondary btn-record btn-sm" type="button" aria-pressed="false">
+              <span class="icon-slot" data-icon="video"></span>
+              <span id="record-side-label" data-i18n="side.recordVideo">Quay Video</span>
+            </button>
+            <button id="btn-snapshot-side" class="btn btn-secondary btn-sm" type="button">
+              <span class="icon-slot" data-icon="camera"></span>
+              <span data-i18n="side.snapshotPng">Chụp PNG</span>
+            </button>
+            <button id="btn-auto-orbit-side" class="btn btn-secondary btn-sm" type="button" aria-pressed="false">
+              <span class="icon-slot" data-icon="autoOrbit"></span>
+              <span data-i18n="side.autoOrbit">Tự xoay</span>
+            </button>
+            <button id="btn-zen-side" class="btn btn-secondary btn-sm" type="button">
+              <span class="icon-slot" data-icon="zen"></span>
+              <span data-i18n="side.zenMode">Chế độ Zen</span>
+            </button>
+            <button id="btn-cmd-side" class="btn btn-secondary btn-sm" type="button">
+              <span class="icon-slot" data-icon="command"></span>
+              <span data-i18n="side.cmdBtn">Lệnh (Ctrl+K)</span>
+            </button>
+            <button id="btn-help-side" class="btn btn-secondary btn-sm" type="button">
+              <span class="icon-slot" data-icon="help"></span>
+              <span data-i18n="side.helpBtn">Phím tắt (?)</span>
+            </button>
+          </div>
+          <input id="input-import-json" type="file" accept=".json,application/json" class="sr-only" />
+        </section>
+
+        <section class="panel-section">
+          <div class="section-head">
+            <h2 data-i18n="side.bodiesTitle">Danh sách thiên thể</h2>
+            <button id="btn-clear-follow" class="btn-link" type="button" data-i18n="side.clearFollow">Bỏ bám theo</button>
+          </div>
+          <p id="body-list-note" class="hint hidden"></p>
+          <ul id="body-list" class="body-list"></ul>
+        </section>
+      </aside>
+
+      <!-- Bottom shortcut legend -->
+      <footer id="bottom-hint" class="bottom-hint" aria-label="Phím tắt" data-i18n-aria="hint.aria">
+        <span><kbd>Ctrl+K</kbd> <span data-i18n="hint.cmd">Lệnh nhanh</span></span>
+        <span><kbd>Ctrl+Z</kbd> <span data-i18n="hint.undo">Hoàn tác</span></span>
+        <span><kbd>Space</kbd> <span data-i18n="hint.play">Chạy/Dừng</span></span>
+        <span><kbd>T</kbd> <span data-i18n="hint.reverse">Tua ngược</span></span>
+        <span><kbd>S</kbd> <span data-i18n="hint.spawn">Phóng</span></span>
+        <span><kbd>G</kbd> GR 1PN</span>
+        <span><kbd>L</kbd> <span data-i18n="hint.missions">Học viện</span></span>
+        <span><kbd>H</kbd> Zen</span>
+        <span><kbd>?</kbd> <span data-i18n="hint.help">Phím tắt</span></span>
+      </footer>
+
+      <!-- Onboarding Tour 3 bước -->
+      <div id="tour-spotlight-ring" class="tour-spotlight-ring hidden" aria-hidden="true"></div>
+      <section
+        id="onboarding-tour"
+        class="tour-card hidden"
+        role="dialog"
+        aria-modal="false"
+        aria-labelledby="tour-title"
+        aria-label="Hướng dẫn nhanh 3 bước"
+        data-i18n-aria="tour.aria"
+      >
+        <div class="tour-head">
+          <span id="tour-step-counter" class="tour-counter">Bước 1/3</span>
+          <button id="tour-skip" class="btn-link" type="button" data-i18n="tour.skip">Bỏ qua</button>
+        </div>
+        <h2 id="tour-title" class="tour-title">Khám phá không gian 3D</h2>
+        <p id="tour-body" class="tour-body"></p>
+        <div class="tour-foot">
+          <div id="tour-dots" class="tour-dots" aria-hidden="true"></div>
+          <div class="tour-actions">
+            <button id="tour-back" class="btn btn-secondary btn-sm" type="button" data-i18n="tour.back">Quay lại</button>
+            <button id="tour-next" class="btn btn-primary btn-sm" type="button" data-i18n="tour.next">Tiếp theo</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Command Palette Modal (Ctrl+K) -->
+      <div
+        id="cmd-modal"
+        class="modal-backdrop hidden"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="cmd-palette-title"
+      >
+        <div class="cmd-card">
+          <div class="cmd-input-wrap">
+            <span class="icon-slot" data-icon="command"></span>
+            <h2 id="cmd-palette-title" class="sr-only" data-i18n="cmd.title">Bảng lệnh nhanh Command Palette</h2>
+            <input
+              id="cmd-input"
+              type="text"
+              role="combobox"
+              aria-expanded="true"
+              aria-controls="cmd-list"
+              aria-autocomplete="list"
+              placeholder="Tìm kịch bản, thiên thể, lệnh vật lý hoặc bookmark..."
+              data-i18n-placeholder="cmd.placeholder"
+              autocomplete="off"
+              spellcheck="false"
+            />
+            <kbd>Esc</kbd>
+          </div>
+          <ul id="cmd-list" class="cmd-list" role="listbox" aria-label="Kết quả lệnh nhanh" data-i18n-aria="cmd.listAria"></ul>
+        </div>
+      </div>
+
+      <!-- Help & Shortcuts Modal -->
+      <div
+        id="help-modal"
+        class="modal-backdrop hidden"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="help-modal-title"
+      >
+        <div class="modal-card">
+          <div class="modal-head">
+            <h2 id="help-modal-title" data-i18n="help.title">Hướng dẫn nhanh &amp; Phím tắt v5.1</h2>
+            <button id="btn-close-help" class="mini-btn" type="button" aria-label="Đóng hộp thoại" data-i18n-aria="help.closeAria">
+              <span class="icon-slot" data-icon="close"></span>
+            </button>
+          </div>
+          <div class="modal-body">
+            <ol class="guide-steps">
+              <li data-i18n-html="help.step1Html">
+                <strong>Thử kịch bản Sáp Nhập Hố Đen Đôi (LIGO)</strong>: bật <em>Pro Lab</em>, <em>Sóng hấp dẫn 2.5PN</em>, <em>Lưới không-thời gian</em> &amp; <em>Âm thanh 3D</em> để thấy gợn sóng tứ cực lan tỏa và nghe tiếng <em>LIGO Chirp</em>.
+              </li>
+              <li data-i18n-html="help.step2Html">
+                <strong>Click 3D mở Body Inspector &amp; Chuyển Quỹ Đạo Hohmann</strong>: xem 6 tham số Keplerian (a, e, i, T, PE/AP, Hill Sphere), xem trước đường chuyển tiếp 3D và bấm <em>Đốt Δv₁</em> thực chiến.
+              </li>
+              <li data-i18n-html="help.step3Html">
+                <strong>Bật L1–L5 / Hill / Roche &amp; Camera Đồng Quay</strong> ở kịch bản Lagrange L4/L5; dùng <kbd>Ctrl+K</kbd> mở Command Palette, <kbd>Ctrl+Z</kbd> hoàn tác và nút <em>VI / EN</em> để đổi ngôn ngữ.
+              </li>
+            </ol>
+            <div class="help-tour-row">
+              <button id="btn-restart-tour" class="btn btn-secondary btn-sm" type="button">
+                <span class="icon-slot" data-icon="compass"></span>
+                <span data-i18n="help.replayTour">Xem lại Tour 3 bước</span>
+              </button>
+            </div>
+            <div class="shortcut-grid">
+              <div><kbd>Ctrl+K</kbd> Bảng lệnh nhanh (Command Palette)</div>
+              <div><kbd>Ctrl+Z / Y</kbd> Hoàn tác / Làm lại</div>
+              <div><kbd>Space</kbd> Chạy / Tạm dừng</div>
+              <div><kbd>T</kbd> Tua ngược thời gian</div>
+              <div><kbd>S</kbd> Chế độ phóng hành tinh</div>
+              <div><kbd>V</kbd> Bật/tắt Vector 3D (V/F)</div>
+              <div><kbd>G</kbd> Tương đối rộng GR 1PN</div>
+              <div><kbd>L</kbd> Học viện 5 Nhiệm vụ Lab</div>
+              <div><kbd>H</kbd> Chế độ Zen (ẩn HUD)</div>
+              <div><kbd>M</kbd> Âm thanh 3D &amp; LIGO Chirp</div>
+              <div><kbd>O</kbd> Tự xoay camera</div>
+              <div><kbd>C</kbd> Đặt lại góc nhìn camera</div>
+              <div><kbd>R</kbd> Đặt lại kịch bản / hệ hiện tại</div>
+              <div><kbd>?</kbd> Mở hướng dẫn &amp; phím tắt</div>
+              <div><kbd>Esc</kbd> Đóng Inspector / Hộp thoại</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div id="toast" class="toast" role="status" aria-live="polite"></div>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
