@@ -114,7 +114,9 @@ const {
   btnCmdPalette,
   btnCmdSide,
   btnPlay,
+  playLabelEl,
   btnReverse,
+  reverseLabelEl,
   btnReset,
   btnUndo,
   btnRedo,
@@ -143,6 +145,7 @@ const {
   btnShare,
   btnToggleSidebar,
   btnSpawnMode,
+  spawnModeLabel,
   btnClearFollow,
   inputSpeed,
   labelSpeed,
@@ -295,6 +298,14 @@ function isElementFocusable(el: HTMLElement | null): el is HTMLElement {
     return false;
   }
   return true;
+}
+
+function getActiveSystemDisplayName(): string {
+  if (activePresetId) {
+    const preset = CELESTIA_PRESETS.find((p) => p.id === activePresetId);
+    if (preset) return getPresetLocalized(preset, currentLocale).name;
+  }
+  return activeSystemLabel;
 }
 
 function formatBodyMass(mass: number): string {
@@ -528,7 +539,7 @@ const scene = new CelestiaScene(viewport, {
   onSpawnComplete: (drag) => {
     activeDrag = null;
     hideOrbitPreviewHud();
-    pushUndoSnapshot('Phóng thiên thể mới');
+    pushUndoSnapshot(t('toast.spawnBodyAction', currentLocale));
     userActionCount++;
     const mass = Number(inputSpawnMass.value);
     const radius = Number(inputSpawnRadius.value);
@@ -555,7 +566,13 @@ const scene = new CelestiaScene(viewport, {
     );
 
     audio.playLaunch(speed, spawnKind === 'blackhole');
-    showToast(`Đã phóng ${name} (m=${formatBodyMass(mass)}, v=${speed.toFixed(2)})`);
+    showToast(
+      t('toast.spawned', currentLocale, {
+        name,
+        mass: formatBodyMass(mass),
+        speed: speed.toFixed(2)
+      })
+    );
   },
   onBodySelect: (bodyId) => {
     // Nếu đang ở Zen Mode mà click vào thiên thể 3D, tự thoát Zen để không mở Inspector tàng hình
@@ -565,11 +582,7 @@ const scene = new CelestiaScene(viewport, {
     inspector.selectBody(bodyId);
   },
   onContextLost: (lost) => {
-    showToast(
-      lost
-        ? 'Kết nối WebGL tạm gián đoạn — đang chờ trình duyệt khôi phục GPU...'
-        : 'Đã khôi phục kết nối WebGL!'
-    );
+    showToast(t(lost ? 'toast.webglLost' : 'toast.webglRestored', currentLocale));
   }
 });
 
@@ -582,9 +595,9 @@ const engine = new SimulationEngine(undefined, {
       const pan = scene.projectWorldToStereoPan(evt.position);
       audio.playEventSound(kind, evt.impactEnergy, pan, Boolean(evt.createdStar));
       if (kind === 'tidal') {
-        showToast('Xé toạc Thủy triều (TDE)! Thiên thể đã vượt Giới hạn Roche.');
+        showToast(t('toast.tdeEvent', currentLocale));
       } else if (kind === 'merger') {
-        showToast('Sáp nhập Hố đen (LIGO Merger Chirp)! Sóng hấp dẫn lan tỏa khắp lưới không-thời gian!');
+        showToast(t('toast.mergerEvent', currentLocale));
       }
     }
   },
@@ -650,7 +663,7 @@ const engine = new SimulationEngine(undefined, {
       gwAmp >= 0.05 ? `h=${gwAmp.toFixed(2)} • ${gpuTel.drawCalls}DC` : `${gpuTel.drawCalls} DC`;
   },
   onError: (msg) => {
-    showToast(`Cảnh báo động cơ vật lý: ${msg}`);
+    showToast(t('toast.engineError', currentLocale, { msg }));
   }
 });
 
@@ -825,7 +838,7 @@ function updatePredictedOrbitVisual(): void {
     orbitPreviewHud.classList.remove('escape', 'collision');
     orbitPreviewHud.classList.add('visible');
     orbitPreviewHud.setAttribute('aria-hidden', 'false');
-    orbitPreviewStatus.textContent = 'Đang kéo phóng (Dự đoán đang tắt)';
+    orbitPreviewStatus.textContent = t('toast.orbitPredOff', currentLocale);
     orbitPreviewMetrics.textContent = `v = ${v.toFixed(2)}`;
     return;
   }
@@ -861,15 +874,19 @@ function updatePredictedOrbitVisual(): void {
 
   if (predicted.classification === 'collision') {
     orbitPreviewHud.classList.add('collision');
-    orbitPreviewStatus.textContent = `Nguy cơ va chạm: ${predicted.collisionBodyName ?? 'Thiên thể'}`;
+    orbitPreviewStatus.textContent = t('toast.orbitPredCollision', currentLocale, {
+      name: predicted.collisionBodyName ?? t('cmd.catBody', currentLocale)
+    });
   } else if (predicted.rocheWarning) {
     orbitPreviewHud.classList.add('collision');
-    orbitPreviewStatus.textContent = `Cảnh báo Roche TDE gần ${predicted.rocheBodyName ?? 'Hố đen'}!`;
+    orbitPreviewStatus.textContent = t('toast.orbitPredRoche', currentLocale, {
+      name: predicted.rocheBodyName ?? t('side.kindBlackhole', currentLocale)
+    });
   } else if (predicted.classification === 'escape') {
     orbitPreviewHud.classList.add('escape');
-    orbitPreviewStatus.textContent = 'Quỹ đạo thoát ly (Escape • 80 bước)';
+    orbitPreviewStatus.textContent = t('toast.orbitPredEscape', currentLocale);
   } else {
-    orbitPreviewStatus.textContent = 'Quỹ đạo bị bắt giữ (Bound • 80 bước)';
+    orbitPreviewStatus.textContent = t('toast.orbitPredBound', currentLocale);
   }
 
   // Hiển thị vận tốc tương đối đồng nhất hệ quy chiếu với v_esc (không còn nghịch lý!)
@@ -1153,8 +1170,8 @@ function loadCustomSeedsSystem(
 
 function loadSharedSystem(decoded: NonNullable<ReturnType<typeof decodeSystemFromHash>>): void {
   lastSharedSystem = decoded;
-  loadCustomSeedsSystem(decoded.seeds, decoded, 'Hệ chia sẻ từ URL');
-  showToast('Đã tải hệ hành tinh từ đường dẫn chia sẻ!');
+  loadCustomSeedsSystem(decoded.seeds, decoded, t('toast.sharedSystemLabel', currentLocale));
+  showToast(t('toast.sharedSystemLoaded', currentLocale));
 }
 
 function renderBodyList(): void {
@@ -1206,7 +1223,9 @@ function renderBodyList(): void {
     if (body.isBlackHole || body.isStar) {
       const badge = document.createElement('span');
       badge.className = `body-badge ${body.isBlackHole ? 'bh' : 'star'}`;
-      badge.textContent = body.isBlackHole ? 'Hố đen' : 'Sao';
+      badge.textContent = body.isBlackHole
+        ? t('body.badgeBh', currentLocale)
+        : t('body.badgeStar', currentLocale);
       nameRow.appendChild(badge);
     }
 
@@ -1226,8 +1245,8 @@ function renderBodyList(): void {
     followBtn.className = `mini-btn ${followingId === body.id ? 'active' : ''}`;
     followBtn.dataset.action = 'follow';
     followBtn.dataset.bodyId = body.id;
-    followBtn.title = 'Bám camera theo thiên thể';
-    followBtn.setAttribute('aria-label', `Bám theo ${body.name}`);
+    followBtn.title = t('body.followTitle', currentLocale);
+    followBtn.setAttribute('aria-label', t('body.followAria', currentLocale, { name: body.name }));
     followBtn.setAttribute('aria-pressed', String(followingId === body.id));
     followBtn.innerHTML = ICONS.target;
 
@@ -1236,8 +1255,8 @@ function renderBodyList(): void {
     deleteBtn.className = 'mini-btn danger';
     deleteBtn.dataset.action = 'delete';
     deleteBtn.dataset.bodyId = body.id;
-    deleteBtn.title = 'Xóa thiên thể';
-    deleteBtn.setAttribute('aria-label', `Xóa ${body.name}`);
+    deleteBtn.title = t('body.deleteTitle', currentLocale);
+    deleteBtn.setAttribute('aria-label', t('body.deleteAria', currentLocale, { name: body.name }));
     deleteBtn.innerHTML = ICONS.trash;
 
     actions.append(followBtn, deleteBtn);
@@ -1264,7 +1283,7 @@ bodyListEl.addEventListener('click', (event) => {
     renderBodyList();
     inspector.syncFields(false);
   } else if (action === 'delete') {
-    pushUndoSnapshot('Xóa thiên thể');
+    pushUndoSnapshot(t('toast.deleteBodyAction', currentLocale));
     engine.removeBody(bodyId, chkOctree.checked, chkVectors.checked);
     if (followingId === bodyId) {
       followingId = null;
@@ -1303,15 +1322,18 @@ function scheduleConfigPatch(patch: Partial<SimulationConfig>, includeDiagnostic
 // Play / Reverse / Audio / Auto-Orbit / Zen / Video Recorder
 function updatePlayButton(): void {
   btnPlay.setAttribute('aria-pressed', String(isPlaying));
-  btnPlay.innerHTML = `<span class="icon-slot">${isPlaying ? ICONS.pause : ICONS.play}</span><span>${
-    isPlaying ? t('side.pause', currentLocale) : t('side.play', currentLocale)
-  }</span>`;
+  const iconSlot = btnPlay.querySelector('.icon-slot');
+  if (iconSlot) iconSlot.innerHTML = isPlaying ? ICONS.pause : ICONS.play;
+  playLabelEl.textContent = isPlaying ? t('side.pause', currentLocale) : t('side.play', currentLocale);
   scene.setSimulationPaused(!isPlaying);
 }
 
 function updateReverseButton(): void {
   btnReverse.classList.toggle('active', reverseTime);
   btnReverse.setAttribute('aria-pressed', String(reverseTime));
+  reverseLabelEl.textContent = reverseTime
+    ? t('side.reverseActive', currentLocale)
+    : t('side.reverse', currentLocale);
 }
 
 function toggleReverseTime(): void {
@@ -1319,11 +1341,7 @@ function toggleReverseTime(): void {
   stepAccumulator = 0;
   if (!reverseTime) reverseYoshidaStableSec = 0;
   updateReverseButton();
-  showToast(
-    reverseTime
-      ? 'Đang tua ngược thời gian (dt < 0) — Fixed-Timestep bảo toàn thuận nghịch Symplectic!'
-      : 'Đã quay lại chiều thời gian thuận.'
-  );
+  showToast(t(reverseTime ? 'toast.reverseOn' : 'toast.reverseOff', currentLocale));
 }
 
 function updateAudioUi(): void {
@@ -1344,11 +1362,7 @@ function updateAudioUi(): void {
 async function toggleAudio(): Promise<void> {
   const enabled = await audio.setEnabled(!audio.isEnabled);
   updateAudioUi();
-  showToast(
-    enabled
-      ? 'Đã bật âm thanh không gian 3D Doppler & Event Sonification.'
-      : 'Đã tắt âm thanh không gian.'
-  );
+  showToast(t(enabled ? 'toast.audioOn' : 'toast.audioOff', currentLocale));
 }
 
 function toggleAutoOrbit(): void {
@@ -1358,17 +1372,20 @@ function toggleAutoOrbit(): void {
   btnAutoOrbit.setAttribute('aria-pressed', String(autoOrbit));
   btnAutoOrbitSide.classList.toggle('active', autoOrbit);
   btnAutoOrbitSide.setAttribute('aria-pressed', String(autoOrbit));
-  showToast(autoOrbit ? 'Đã bật tự xoay camera điện ảnh.' : 'Đã tắt tự xoay camera.');
+  showToast(t(autoOrbit ? 'toast.autoOrbitOn' : 'toast.autoOrbitOff', currentLocale));
 }
 
 function setZenMode(enabled: boolean): void {
+  if (enabled && onboardingTour.isOpen()) {
+    onboardingTour.stop(false);
+  }
   zenMode = enabled;
   appShellEl.classList.toggle('zen-mode', zenMode);
   btnExitZen.classList.toggle('hidden', !zenMode);
   btnZen.classList.toggle('active', zenMode);
   btnZen.setAttribute('aria-pressed', String(zenMode));
   if (zenMode) {
-    showToast('Chế độ Zen (Rạp chiếu) — bấm phím H để hiện lại giao diện.');
+    showToast(t('toast.zenOn', currentLocale));
   }
 }
 
@@ -1403,21 +1420,23 @@ function toggleVideoRecording(): void {
       link.download = `celestia-lab-${activePresetId ?? 'custom'}.${ext}`;
       link.click();
       window.setTimeout(() => URL.revokeObjectURL(url), 4000);
-      showToast(`Đã lưu video ${ext.toUpperCase()} (${durationSec.toFixed(1)}s, 60fps)!`);
+      showToast(
+        t('toast.recSaved', currentLocale, {
+          ext: ext.toUpperCase(),
+          sec: durationSec.toFixed(1)
+        })
+      );
     },
     (errMsg) => {
       updateRecordUi(false);
       showToast(errMsg);
     },
-    audioStream
+    audioStream,
+    currentLocale
   );
   if (started) {
     updateRecordUi(true);
-    showToast(
-      audioStream
-        ? 'Đang quay video 60fps kèm âm thanh không gian 3D...'
-        : 'Đang quay video 60fps sạch từ khung hình 3D...'
-    );
+    showToast(t(audioStream ? 'toast.recStartedAudio' : 'toast.recStartedSilent', currentLocale));
   }
 }
 
@@ -1491,11 +1510,9 @@ function updateSpawnButtonLabel(): void {
         ? 'side.kindStar'
         : 'side.kindPlanet';
   const kindText = t(kindKey, currentLocale).toLowerCase();
-  btnSpawnMode.innerHTML = `<span class="icon-slot">${ICONS.plus}</span><span>${
-    spawnMode
-      ? t('side.spawnOff', currentLocale)
-      : t('side.spawnOn', currentLocale, { kind: kindText })
-  }</span>`;
+  spawnModeLabel.textContent = spawnMode
+    ? t('side.spawnOff', currentLocale)
+    : t('side.spawnOn', currentLocale, { kind: kindText });
 }
 
 function toggleSpawnMode(force?: boolean): void {
@@ -1666,20 +1683,20 @@ const commandPalette = new CommandPaletteController(
 
 function triggerUndo(): void {
   if (!historyStack.canUndo()) {
-    showToast('Chưa có thao tác nào để hoàn tác.');
+    showToast(t('toast.undoEmpty', currentLocale));
     return;
   }
-  const prev = historyStack.undo(captureCurrentMemento('Trạng thái hiện tại'));
-  if (prev) restoreMemento(prev, 'Đã hoàn tác');
+  const prev = historyStack.undo(captureCurrentMemento(t('toast.currentState', currentLocale)));
+  if (prev) restoreMemento(prev, t('toast.undone', currentLocale));
 }
 
 function triggerRedo(): void {
   if (!historyStack.canRedo()) {
-    showToast('Chưa có trạng thái để làm lại.');
+    showToast(t('toast.redoEmpty', currentLocale));
     return;
   }
-  const next = historyStack.redo(captureCurrentMemento('Trạng thái hiện tại'));
-  if (next) restoreMemento(next, 'Đã làm lại');
+  const next = historyStack.redo(captureCurrentMemento(t('toast.currentState', currentLocale)));
+  if (next) restoreMemento(next, t('toast.redone', currentLocale));
 }
 
 function triggerCsvExport(): void {
@@ -1702,7 +1719,7 @@ function resetCurrentSystem(): void {
         preserveImportState: true
       }
     );
-    showToast(`Đã đặt lại hệ đã nhập: ${lastImportedSnapshot.label}`);
+    showToast(t('toast.resetImported', currentLocale, { label: lastImportedSnapshot.label }));
   } else {
     loadPreset(activePresetId ?? CELESTIA_PRESETS[0].id);
   }
@@ -1751,14 +1768,17 @@ btnSaveBookmark.addEventListener('click', () => {
   if (engine.isEngineLoading()) return;
   const bodies = engine.getAllBodiesForExport();
   if (bodies.length === 0) {
-    showToast('Hệ đang trống, chưa thể lưu Bookmark.');
+    showToast(t('toast.bmEmpty', currentLocale));
     return;
   }
   if (bodies.length > 400) {
-    showToast('Hệ > 400 vật: hãy dùng "Xuất JSON" thay cho Bookmark trình duyệt.');
+    showToast(t('toast.bmTooLarge', currentLocale));
     return;
   }
-  const name = inputBookmarkName.value.trim() || `${activeSystemLabel} (${new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })})`;
+  const timeLocale = currentLocale === 'en' ? 'en-US' : 'vi-VN';
+  const name =
+    inputBookmarkName.value.trim() ||
+    `${getActiveSystemDisplayName()} (${new Date().toLocaleTimeString(timeLocale, { hour: '2-digit', minute: '2-digit' })})`;
   const saved = bookmarkStore.save({
     name,
     timeScale,
@@ -1769,12 +1789,12 @@ btnSaveBookmark.addEventListener('click', () => {
     bodies
   });
   if (!saved) {
-    showToast('Không thể lưu Bookmark (bộ nhớ trình duyệt bị giới hạn).');
+    showToast(t('toast.bmFail', currentLocale));
     return;
   }
   inputBookmarkName.value = '';
   renderBookmarksList();
-  showToast(`Đã lưu mốc Bookmark: "${saved.name}"!`);
+  showToast(t('toast.bmSaved', currentLocale, { name: saved.name }));
 });
 
 btnAutoOrbit.addEventListener('click', () => toggleAutoOrbit());
@@ -1802,16 +1822,16 @@ btnRecordSide.addEventListener('click', () => toggleVideoRecording());
 // Xuất / Nhập file JSON Snapshot đầy đủ (giữ đủ 1.600+ thiên thể + camera + solver)
 btnExportJson.addEventListener('click', () => {
   if (engine.isEngineLoading()) {
-    showToast('Đang nạp hệ thiên thể mới, vui lòng thử lại sau giây lát...');
+    showToast(t('toast.exportLoading', currentLocale));
     return;
   }
   const allBodies = engine.getAllBodiesForExport();
   if (allBodies.length === 0) {
-    showToast('Hệ hiện đang trống, chưa có thiên thể để xuất JSON.');
+    showToast(t('toast.exportEmpty', currentLocale));
     return;
   }
   const json = serializeLabSnapshot({
-    label: activeSystemLabel,
+    label: getActiveSystemDisplayName(),
     timeScale,
     reverseTime,
     config: engine.config,
@@ -1826,7 +1846,11 @@ btnExportJson.addEventListener('click', () => {
   link.download = `celestia-lab-${activePresetId ?? 'snapshot'}.celestia.json`;
   link.click();
   window.setTimeout(() => URL.revokeObjectURL(url), 4000);
-  showToast(`Đã xuất file JSON v5 (${allBodies.length.toLocaleString('vi-VN')} thiên thể)!`);
+  showToast(
+    t('toast.exportDone', currentLocale, {
+      count: allBodies.length.toLocaleString(currentLocale === 'en' ? 'en-US' : 'vi-VN')
+    })
+  );
 });
 
 btnImportJson.addEventListener('click', () => inputImportJson.click());
@@ -1838,10 +1862,10 @@ inputImportJson.addEventListener('change', async () => {
     const text = await file.text();
     const parsed = parseLabSnapshot(text);
     if (!parsed) {
-      showToast('File không hợp lệ hoặc sai định dạng .celestia.json.');
+      showToast(t('toast.importInvalid', currentLocale));
       return;
     }
-    pushUndoSnapshot(`Trước khi nhập "${parsed.label}"`);
+    pushUndoSnapshot(t('toast.beforeImport', currentLocale, { label: parsed.label }));
     lastSharedSystem = null;
     lastImportedSnapshot = parsed;
     if (window.location.hash.startsWith('#sys=')) {
@@ -1854,9 +1878,14 @@ inputImportJson.addEventListener('change', async () => {
       camera: parsed.camera,
       preserveImportState: true
     });
-    showToast(`Đã nhập "${parsed.label}" (${parsed.seeds.length.toLocaleString('vi-VN')} thiên thể)!`);
+    showToast(
+      t('toast.importDone', currentLocale, {
+        label: parsed.label,
+        count: parsed.seeds.length.toLocaleString(currentLocale === 'en' ? 'en-US' : 'vi-VN')
+      })
+    );
   } catch {
-    showToast('Không thể đọc file JSON đã chọn.');
+    showToast(t('toast.importError', currentLocale));
   }
 });
 
@@ -1891,12 +1920,12 @@ btnClearFollow.addEventListener('click', () => {
 
 btnShare.addEventListener('click', async () => {
   if (engine.isEngineLoading()) {
-    showToast('Đang nạp hệ thiên thể mới, vui lòng thử lại sau giây lát...');
+    showToast(t('toast.exportLoading', currentLocale));
     return;
   }
   const totalCount = engine.getSnapshot().count;
   if (totalCount === 0) {
-    showToast('Cần ít nhất 1 thiên thể để tạo đường dẫn chia sẻ.');
+    showToast(t('toast.shareEmpty', currentLocale));
     return;
   }
 
@@ -1928,17 +1957,16 @@ btnShare.addEventListener('click', async () => {
     await navigator.clipboard.writeText(shareUrl);
     if (encoded.truncated) {
       showToast(
-        `Đã sao chép URL (${encoded.encodedCount}/${encoded.totalCount} vật nặng nhất). Dùng "Xuất JSON" để lưu đủ 100%!`
+        t('toast.shareTruncatedFull', currentLocale, {
+          encoded: encoded.encodedCount,
+          total: encoded.totalCount
+        })
       );
     } else {
-      showToast('Đã sao chép URL chia sẻ hệ hành tinh (đủ thông số v2)!');
+      showToast(t('toast.shareCopiedFull', currentLocale));
     }
   } catch {
-    if (!encoded.truncated) {
-      showToast('Đã cập nhật URL trên thanh địa chỉ để bạn sao chép.');
-    } else {
-      showToast('Hệ có > 40 vật: hãy dùng "Xuất JSON" ở bảng điều khiển để chia sẻ đầy đủ.');
-    }
+    showToast(t(encoded.truncated ? 'toast.shareUseJson' : 'toast.shareUpdatedUrl', currentLocale));
   }
 });
 
@@ -2006,7 +2034,7 @@ for (const btn of qualityButtons) {
     const q = btn.dataset.quality as RenderQualityTier;
     if (q) {
       setQualityTierUi(q);
-      showToast(`Đã chuyển chất lượng đồ họa sang ${q.toUpperCase()}.`);
+      showToast(t('toast.qualitySwitched', currentLocale, { tier: q.toUpperCase() }));
     }
   });
 }
@@ -2051,11 +2079,7 @@ chkRelativity.addEventListener('change', () => {
     chkVectors.checked
   );
   updatePredictedOrbitVisual();
-  showToast(
-    chkRelativity.checked
-      ? 'Đã bật Thuyết Tương Đối Rộng 1PN (tiến động cận điểm Einstein & ISCO thực quanh Hố đen).'
-      : 'Đã chuyển về hấp dẫn Newton thuần túy.'
-  );
+  showToast(t(chkRelativity.checked ? 'toast.relativityOn' : 'toast.relativityOff', currentLocale));
 });
 
 chkGw.addEventListener('change', () => {
@@ -2066,11 +2090,7 @@ chkGw.addEventListener('change', () => {
     true,
     chkVectors.checked
   );
-  showToast(
-    chkGw.checked
-      ? 'Đã bật Sóng Hấp Dẫn 2.5PN — Hố đen đôi sẽ xoắn ốc phát sóng tứ cực và chirp LIGO!'
-      : 'Đã tắt bức xạ sóng hấp dẫn 2.5PN.'
-  );
+  showToast(t(chkGw.checked ? 'toast.gwOn' : 'toast.gwOff', currentLocale));
 });
 
 chkTidal.addEventListener('change', () => {
@@ -2081,75 +2101,43 @@ chkTidal.addEventListener('change', () => {
     true,
     chkVectors.checked
   );
-  showToast(
-    chkTidal.checked
-      ? 'Đã bật Giới hạn Roche — hành tinh tiến sát Hố đen sẽ bị xé toạc thủy triều (TDE)!'
-      : 'Đã tắt chế độ Xé toạc Thủy triều.'
-  );
+  showToast(t(chkTidal.checked ? 'toast.tidalOn' : 'toast.tidalOff', currentLocale));
 });
 
 chkHabitable.addEventListener('change', () => {
   scene.setShowHabitableZone(chkHabitable.checked);
-  showToast(
-    chkHabitable.checked
-      ? 'Đã bật lớp hiển thị Vùng Sự Sống (Goldilocks Zone & Frost Line).'
-      : 'Đã ẩn Vùng Sự Sống.'
-  );
+  showToast(t(chkHabitable.checked ? 'toast.hzOn' : 'toast.hzOff', currentLocale));
 });
 
 chkSynodic.addEventListener('change', () => {
   scene.setShowSynodicOverlay(chkSynodic.checked);
-  showToast(
-    chkSynodic.checked
-      ? 'Đã bật 5 điểm Lagrange L1–L5, Hill Sphere (xanh) & vỏ Roche Limit (đỏ).'
-      : 'Đã ẩn lớp Lagrange L1–L5 & Roche.'
-  );
+  showToast(t(chkSynodic.checked ? 'toast.synodicOn' : 'toast.synodicOff', currentLocale));
 });
 
 chkCoRotating.addEventListener('change', () => {
   scene.setCoRotatingFrame(chkCoRotating.checked);
-  showToast(
-    chkCoRotating.checked
-      ? 'Đã bật Camera Hệ Đồng Quay (Co-Rotating Frame) — dễ dàng thấy quỹ đạo nòng nọc L4/L5!'
-      : 'Đã quay lại hệ quy chiếu quán tính.'
-  );
+  showToast(t(chkCoRotating.checked ? 'toast.corotatingOn' : 'toast.corotatingOff', currentLocale));
 });
 
 chkAsteroidBelt.addEventListener('change', () => {
   applyAsteroidBeltForPreset(activePresetId);
-  showToast(
-    chkAsteroidBelt.checked
-      ? 'Đã bật Vành đai Tiểu hành tinh 3D GPU-Instanced (0% chi phí CPU).'
-      : 'Đã ẩn Vành đai Tiểu hành tinh 3D.'
-  );
+  showToast(t(chkAsteroidBelt.checked ? 'toast.beltOn' : 'toast.beltOff', currentLocale));
 });
 
 chkResonance.addEventListener('change', () => {
   audio.setResonanceEnabled(chkResonance.checked);
-  showToast(
-    chkResonance.checked
-      ? 'Đã bật Hòa âm Quỹ đạo — phát tiếng chuông ngũ cung mỗi khi hành tinh qua cận điểm.'
-      : 'Đã tắt Hòa âm Quỹ đạo.'
-  );
+  showToast(t(chkResonance.checked ? 'toast.resonanceOn' : 'toast.resonanceOff', currentLocale));
 });
 
 chkVectors.addEventListener('change', () => {
   scene.setShowVectors(chkVectors.checked);
   engine.updateConfig({}, chkOctree.checked, false, chkVectors.checked);
-  showToast(
-    chkVectors.checked
-      ? 'Đã bật mũi tên 3D: Vận tốc (Cyan) & Gia tốc hấp dẫn (Cam).'
-      : 'Đã tắt hiển thị Vector 3D.'
-  );
+  showToast(t(chkVectors.checked ? 'toast.vectorsOn' : 'toast.vectorsOff', currentLocale));
 });
 
 chkShaders.addEventListener('change', () => {
   scene.setCustomShadersEnabled(chkShaders.checked);
-  showToast(
-    chkShaders.checked
-      ? 'Đã bật 17 Custom GLSL Shaders (Plasma, Coronal Loops, GW Ripples, Eclipses, Asteroid Belt).'
-      : 'Đã chuyển về vật liệu chuẩn (Standard Material).'
-  );
+  showToast(t(chkShaders.checked ? 'toast.shadersOn' : 'toast.shadersOff', currentLocale));
 });
 
 chkPredict.addEventListener('change', () => {
@@ -2163,11 +2151,7 @@ chkGravityWell.addEventListener('change', () => {
 chkOctree.addEventListener('change', () => {
   scene.setShowOctree(chkOctree.checked);
   engine.updateConfig({}, chkOctree.checked, false, chkVectors.checked);
-  showToast(
-    chkOctree.checked
-      ? 'Đã bật khung dây Barnes-Hut Octree 3D (duyệt BFS toàn hệ).'
-      : 'Đã tắt khung dây Barnes-Hut Octree 3D.'
-  );
+  showToast(t(chkOctree.checked ? 'toast.octreeOn' : 'toast.octreeOff', currentLocale));
 });
 
 inputSpawnMass.addEventListener('input', () => {
@@ -2227,6 +2211,10 @@ window.addEventListener('keydown', (e) => {
   if (e.altKey) return;
 
   if (e.key === 'Escape') {
+    if (onboardingTour.isOpen()) {
+      onboardingTour.stop(true);
+      return;
+    }
     if (commandPalette.isOpen()) {
       commandPalette.setOpen(false);
       return;
@@ -2334,6 +2322,7 @@ function applyLocale(locale: Locale, announce = false): void {
   renderBodyList();
   inspector.refreshTranslations();
   updatePlayButton();
+  updateReverseButton();
   updateAudioUi();
   updateRecordUi(videoRecorder.isRecording);
   updateSpawnButtonLabel();
@@ -2583,9 +2572,10 @@ function animate(now: number): void {
   }
 
   if (hudTick % 8 === 0) {
+    const countLocale = currentLocale === 'en' ? 'en-US' : 'vi-VN';
     metricTime.textContent = `t = ${latest.elapsedTime.toFixed(2)}`;
-    metricBodies.textContent = latest.count.toLocaleString('vi-VN');
-    mobileMetricBodies.textContent = `${latest.count.toLocaleString('vi-VN')} vật`;
+    metricBodies.textContent = latest.count.toLocaleString(countLocale);
+    mobileMetricBodies.textContent = `${latest.count.toLocaleString(countLocale)} ${t('mobile.bodiesUnit', currentLocale)}`;
     if (latest.diagnostics) {
       metricEnergy.textContent = latest.diagnostics.totalEnergy.toFixed(1);
     }

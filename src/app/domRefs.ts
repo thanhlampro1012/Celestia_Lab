@@ -118,7 +118,9 @@ export function collectDomRefs() {
     tourNextBtn: byId<HTMLButtonElement>('tour-next'),
 
     btnPlay: byId<HTMLButtonElement>('btn-play'),
+    playLabelEl: byId<HTMLElement>('play-label'),
     btnReverse: byId<HTMLButtonElement>('btn-reverse'),
+    reverseLabelEl: byId<HTMLElement>('reverse-label'),
     btnReset: byId<HTMLButtonElement>('btn-reset'),
     btnUndo: byId<HTMLButtonElement>('btn-undo'),
     btnRedo: byId<HTMLButtonElement>('btn-redo'),

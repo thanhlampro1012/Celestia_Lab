@@ -1,6 +1,18 @@
-# Celestia Lab — 3D N-Body Astrophysics Sandbox (v5.1)
+# Celestia Lab — 3D N-Body Astrophysics Sandbox (v5.1.1)
 
-Phòng thí nghiệm mô phỏng vật lý thiên văn 3D chạy mượt 60 FPS trực tiếp trên trình duyệt, tích hợp **Fixed-Timestep Symplectic Integrators (Velocity Verlet Bậc 2 & Yoshida Bậc 4 + Implicit Midpoint GR)**, **Exact-Bounds Barnes-Hut Octree `O(N log N)` trong Web Worker**, **Thuyết Tương Đối Rộng 1PN (ISCO thực) + Bức xạ Sóng Hấp Dẫn 2.5PN Peters–Mathews (LIGO)**, **Giới hạn Roche & TDE**, **Hệ Quy Chiếu Đồng Quay L1–L5**, **Hohmann $\Delta v$ Transfer Studio**, **17 Custom GLSL Shaders + Adaptive Quality Tiers**, **Âm thanh 3D Doppler + LIGO Chirp**, cùng trải nghiệm **Song ngữ VI/EN**, **Chế độ Explorer / Pro Lab**, **Onboarding Tour 3 bước** và **Playwright E2E Smoke Tests**.
+[![CI](https://github.com/thanhlampro1012/Celestia_Lab/actions/workflows/ci.yml/badge.svg)](https://github.com/thanhlampro1012/Celestia_Lab/actions/workflows/ci.yml)
+[![Deploy to GitHub Pages](https://github.com/thanhlampro1012/Celestia_Lab/actions/workflows/deploy.yml/badge.svg)](https://github.com/thanhlampro1012/Celestia_Lab/actions/workflows/deploy.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-38bdf8.svg)](LICENSE)
+
+**Live Demo:** https://thanhlampro1012.github.io/Celestia_Lab/
+
+Phòng thí nghiệm mô phỏng vật lý thiên văn 3D chạy mượt 60 FPS trực tiếp trên trình duyệt, tích hợp **Fixed-Timestep Symplectic Integrators (Velocity Verlet Bậc 2 & Yoshida Bậc 4 + Implicit Midpoint GR)**, **Exact-Bounds Barnes-Hut Octree `O(N log N)` trong Web Worker**, **Thuyết Tương Đối Rộng 1PN (ISCO thực) + Bức xạ Sóng Hấp Dẫn 2.5PN Peters–Mathews (LIGO)**, **Giới hạn Roche & TDE**, **Hệ Quy Chiếu Đồng Quay L1–L5**, **Hohmann $\Delta v$ Transfer Studio**, **17 Custom GLSL Shaders + Adaptive Quality Tiers**, **Âm thanh 3D Doppler + LIGO Chirp**, cùng trải nghiệm **Song ngữ VI/EN 100%**, **Chế độ Explorer / Pro Lab**, **Onboarding Tour 3 bước** và **Playwright E2E Smoke Tests**.
+
+## Điểm mới ở v5.1.1 (Release Polish & Hardening)
+- **Song ngữ VI / EN phủ kín 100%:** Hoàn thiện dịch toàn bộ 15 phím tắt trong Help Modal, nhãn `aria-label` của các nhóm điều khiển, badges/nút trong Body List, mọi Toast động (bao gồm `videoRecorder.ts`, `reverse`, `GR/GW/TDE/HZ/Synodic/Co-Rotating/Vectors/Shaders/Octree`, URL Share) và định dạng số theo locale.
+- **Sửa lỗi tương tác thực chiến:** Cô lập phím `Escape` và mũi tên của Onboarding Tour khỏi app nền (`stopImmediatePropagation`), đóng Tour khi bật Zen Mode, cập nhật DOM label trực tiếp thay vì ghi đè `innerHTML` trên nút Play/Reverse/Spawn.
+- **Sẵn sàng phát hành công khai:** Bổ sung `LICENSE` (MIT), `public/favicon.svg`, `public/manifest.webmanifest`, ảnh preview OpenGraph `public/og-cover.png` (`1200×630`), thẻ SEO/OG/Twitter trong `index.html`, và workflow tự động deploy GitHub Pages (`.github/workflows/deploy.yml`).
+- **Kiểm thử mở rộng:** 47 unit/integration tests (`Vitest`) + **8/8 E2E smoke tests** trên Chromium thật (`Playwright`), runtime production `0` vulnerabilities (`npm audit --omit=dev`).
 
 ## Điểm mới ở v5.1 (Ổn định hóa & Sẵn sàng phát hành)
 - **Kiến trúc module hóa sạch sẽ:** Tách `src/render/scene.ts` (3,333 → 1,955 dòng) thành `geometryBuilders.ts`, `bodyVisualFactory.ts`, `scientificOverlays.ts`; tách `src/main.ts` (3,255 → 2,625 dòng) sang `src/app/{domRefs,commandItems,studioActions,missionsController,inspectorController}.ts`.

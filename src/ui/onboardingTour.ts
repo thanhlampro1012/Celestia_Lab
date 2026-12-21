@@ -84,12 +84,15 @@ export class OnboardingTourController {
     if (!this.open) return;
     if (e.key === 'Escape') {
       e.preventDefault();
+      e.stopImmediatePropagation();
       this.stop(true);
     } else if (e.key === 'ArrowRight') {
       e.preventDefault();
+      e.stopImmediatePropagation();
       this.next();
     } else if (e.key === 'ArrowLeft') {
       e.preventDefault();
+      e.stopImmediatePropagation();
       this.prev();
     }
   };

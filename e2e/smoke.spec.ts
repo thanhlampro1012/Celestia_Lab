@@ -157,4 +157,86 @@ test.describe('Celestia Lab v5.1 — E2E Smoke Tests', () => {
     await toggle.click();
     await expect(toggle).toHaveAttribute('aria-expanded', String(initiallyExpanded));
   });
+
+  test('7. 100% EN native: Help shortcuts, toast & Body List không sót tiếng Việt có dấu', async ({
+    page
+  }) => {
+    const viAccentRegex =
+      /[àáảãạăằắẳẵặâầấẩẫậèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵđĐ]/;
+
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto('/?notour=1');
+
+    await page.locator('#btn-lang-toggle').click();
+    await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+
+    // Kiểm tra 15 phím tắt trong Help Modal
+    await page.locator('#btn-help').click();
+    await expect(page.locator('#help-modal')).toBeVisible();
+    const shortcutText = await page.locator('.shortcut-grid').innerText();
+    expect(shortcutText).not.toMatch(viAccentRegex);
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#help-modal')).toBeHidden();
+
+    // Bật Pro Lab & toggle GR 1PN -> kiểm tra toast thuần tiếng Anh
+    await page.locator('#btn-mode-toggle').click();
+    await page.locator('#chk-relativity').check();
+    const toastText = await page.locator('#toast').innerText();
+    expect(toastText.length).toBeGreaterThan(5);
+    expect(toastText).not.toMatch(viAccentRegex);
+
+    // Kiểm tra badge & tooltip trong Body List (CSS text-transform: uppercase hiển thị "STAR")
+    const bodyListText = await page.locator('#body-list').innerText();
+    expect(bodyListText).toMatch(/\bstar\b/i);
+    expect(bodyListText).not.toMatch(viAccentRegex);
+  });
+
+  test('8. Body Inspector + Hohmann Transfer + Undo + Tour Escape Isolation', async ({ page }) => {
+    const pageErrors: string[] = [];
+    const consoleErrors: string[] = [];
+    page.on('pageerror', (err) => pageErrors.push(err.message));
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') consoleErrors.push(msg.text());
+    });
+
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto('/?notour=1');
+
+    await page.locator('#btn-mode-toggle').click();
+
+    // Chọn hành tinh thứ 2 (Ares I / Terra) trong Body List
+    const secondBodyBtn = page.locator('#body-list .body-select-btn').nth(1);
+    await expect(secondBodyBtn).toBeVisible({ timeout: 10_000 });
+    await secondBodyBtn.click();
+
+    await expect(page.locator('#body-inspector')).toBeVisible();
+    await expect(page.locator('#insp-kepler-box')).toBeVisible();
+    await expect(page.locator('#insp-hohmann-box')).toBeVisible();
+
+    // Bật xem trước 3D rồi đốt Δv₁ và hoàn tác (Undo)
+    const previewBtn = page.locator('#insp-hohmann-preview');
+    await previewBtn.click();
+    await expect(previewBtn).toHaveAttribute('aria-pressed', 'true');
+
+    await page.locator('#insp-hohmann-burn').click();
+    const undoBtn = page.locator('#btn-undo');
+    await expect(undoBtn).toBeEnabled();
+    await undoBtn.click();
+
+    // Kiểm tra cô lập phím Escape của Tour (không làm đóng nhầm Mission Card đang mở)
+    await page.keyboard.press('Escape'); // đóng Inspector
+    await expect(page.locator('#body-inspector')).toBeHidden();
+    await page.keyboard.press('l');
+    await expect(page.locator('#mission-card')).toBeVisible();
+    await page.locator('#btn-help').click();
+    await expect(page.locator('#help-modal')).toBeVisible();
+    await page.locator('#btn-restart-tour').click();
+    await expect(page.locator('#onboarding-tour')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#onboarding-tour')).toBeHidden();
+    await expect(page.locator('#mission-card')).toBeVisible();
+
+    expect(pageErrors).toEqual([]);
+    expect(consoleErrors).toEqual([]);
+  });
 });

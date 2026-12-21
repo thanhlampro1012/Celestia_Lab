@@ -3,7 +3,31 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Celestia Lab v5.1 — 3D Astrophysics Sandbox | DevOrbit</title>
+    <title>Celestia Lab v5.1.1 — 3D Astrophysics Sandbox | DevOrbit</title>
+    <meta
+      name="description"
+      content="Browser-native 3D N-Body astrophysics sandbox: Verlet/Yoshida4, Barnes-Hut Octree, GR 1PN, 2.5PN LIGO gravitational waves, Hohmann transfer & 17 GLSL shaders."
+    />
+    <meta name="theme-color" content="#040712" />
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="Celestia Lab — 3D Astrophysics Sandbox" />
+    <meta
+      property="og:description"
+      content="Interactive 3D N-Body gravity laboratory with GR 1PN precession, 2.5PN LIGO gravitational waves, Lagrange L1–L5, Hohmann transfer & 17 custom GLSL shaders."
+    />
+    <meta property="og:url" content="https://thanhlampro1012.github.io/Celestia_Lab/" />
+    <meta property="og:image" content="https://thanhlampro1012.github.io/Celestia_Lab/og-cover.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Celestia Lab — 3D Astrophysics Sandbox" />
+    <meta
+      name="twitter:description"
+      content="Explore Newtonian gravity, Einstein GR 1PN, 2.5PN LIGO black hole mergers & Hohmann orbital transfers directly in your browser."
+    />
+    <meta name="twitter:image" content="https://thanhlampro1012.github.io/Celestia_Lab/og-cover.png" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -471,7 +495,7 @@
           <div class="btn-row-3">
             <button id="btn-play" class="btn btn-primary" type="button" aria-pressed="true">
               <span class="icon-slot" data-icon="pause"></span>
-              <span data-i18n="side.pause">Dừng</span>
+              <span id="play-label" data-i18n="side.pause">Dừng</span>
             </button>
             <button
               id="btn-reverse"
@@ -483,7 +507,7 @@
               data-i18n-title="side.reverseTitle"
             >
               <span class="icon-slot" data-icon="rewind"></span>
-              <span data-i18n="side.reverse">Tua ngược</span>
+              <span id="reverse-label" data-i18n="side.reverse">Tua ngược</span>
             </button>
             <button id="btn-reset" class="btn btn-secondary" type="button">
               <span class="icon-slot" data-icon="reset"></span>
@@ -523,7 +547,7 @@
               <span data-i18n="side.scheme">Bộ tích phân Symplectic</span>
               <strong id="label-scheme">Verlet (Bậc 2)</strong>
             </span>
-            <div class="segmented-control cols-2" role="group" aria-label="Chọn bộ tích phân Symplectic">
+            <div class="segmented-control cols-2" role="group" aria-label="Chọn bộ tích phân Symplectic" data-i18n-aria="side.schemeGroupAria">
               <button type="button" class="seg-btn active" data-scheme="verlet" aria-pressed="true" data-i18n="side.schemeVerlet">Verlet Bậc 2</button>
               <button type="button" class="seg-btn" data-scheme="yoshida4" aria-pressed="false" data-i18n="side.schemeYoshida">Yoshida Bậc 4</button>
             </div>
@@ -534,7 +558,7 @@
               <span data-i18n="side.integrator">Thuật toán lực hấp dẫn</span>
               <strong id="label-integrator">Tự động</strong>
             </span>
-            <div class="segmented-control" role="group" aria-label="Chọn thuật toán vật lý">
+            <div class="segmented-control" role="group" aria-label="Chọn thuật toán vật lý" data-i18n-aria="side.integratorGroupAria">
               <button type="button" class="seg-btn active" data-integrator="auto" aria-pressed="true" data-i18n="side.intAuto">Tự động</button>
               <button type="button" class="seg-btn" data-integrator="direct" aria-pressed="false" data-i18n="side.intDirect">Direct</button>
               <button type="button" class="seg-btn" data-integrator="barnes-hut" aria-pressed="false" data-i18n="side.intBh">Barnes-Hut</button>
@@ -613,7 +637,7 @@
               <span data-i18n="side.quality">Chất lượng đồ họa (GPU)</span>
               <strong id="label-quality">Balanced • 100%</strong>
             </span>
-            <div class="segmented-control" role="group" aria-label="Chọn mức chất lượng đồ họa">
+            <div class="segmented-control" role="group" aria-label="Chọn mức chất lượng đồ họa" data-i18n-aria="side.qualityGroupAria">
               <button type="button" class="seg-btn" data-quality="eco" aria-pressed="false">Eco</button>
               <button type="button" class="seg-btn active" data-quality="balanced" aria-pressed="true">Balanced</button>
               <button type="button" class="seg-btn" data-quality="ultra" aria-pressed="false">Ultra</button>
@@ -628,7 +652,7 @@
               Xuất CSV
             </button>
           </div>
-          <div class="segmented-control" role="group" aria-label="Chế độ biểu đồ đo đạc">
+          <div class="segmented-control" role="group" aria-label="Chế độ biểu đồ đo đạc" data-i18n-aria="side.chartGroupAria">
             <button type="button" class="seg-btn active" data-chart-mode="energy" aria-pressed="true" data-i18n="side.chartEnergy">Năng lượng</button>
             <button type="button" class="seg-btn" data-chart-mode="gw" aria-pressed="false" data-i18n="side.chartGw">Sóng GW</button>
             <button type="button" class="seg-btn" data-chart-mode="phase" aria-pressed="false" data-i18n="side.chartPhase">Phase-Space</button>
@@ -680,7 +704,7 @@
           <h2 data-i18n="side.spawnTitle">Tạo thiên thể mới (H-R Templates)</h2>
           <p class="hint" data-i18n="side.spawnHint">Chọn mẫu thiên thể hoặc tùy chỉnh, rồi kéo thả kiểu ná cao su để xem dự đoán 80 bước trước khi phóng.</p>
 
-          <div class="hr-template-grid" role="group" aria-label="Mẫu thiên thể nhanh theo biểu đồ H-R">
+          <div class="hr-template-grid" role="group" aria-label="Mẫu thiên thể nhanh theo biểu đồ H-R" data-i18n-aria="side.hrGroupAria">
             <button type="button" class="hr-chip" data-hr="rocky" aria-pressed="false" data-i18n="side.hrRocky">Đá (Terra)</button>
             <button type="button" class="hr-chip" data-hr="comet" aria-pressed="false" data-i18n="side.hrComet">Sao chổi</button>
             <button type="button" class="hr-chip" data-hr="gas" aria-pressed="false" data-i18n="side.hrGas">Khí (Jove)</button>
@@ -689,7 +713,7 @@
             <button type="button" class="hr-chip" data-hr="blackhole" aria-pressed="false" data-i18n="side.hrBlackhole">Hố đen</button>
           </div>
 
-          <div class="segmented-control" role="group" aria-label="Loại thiên thể tạo mới">
+          <div class="segmented-control" role="group" aria-label="Loại thiên thể tạo mới" data-i18n-aria="side.kindGroupAria">
             <button type="button" class="seg-btn active" data-spawn-kind="planet" aria-pressed="true" data-i18n="side.kindPlanet">Hành tinh</button>
             <button type="button" class="seg-btn" data-spawn-kind="star" aria-pressed="false" data-i18n="side.kindStar">Ngôi sao</button>
             <button type="button" class="seg-btn" data-spawn-kind="blackhole" aria-pressed="false" data-i18n="side.kindBlackhole">Hố đen</button>
@@ -726,14 +750,14 @@
           <h2 data-i18n="side.storageTitle">Lưu trữ, Bookmarks &amp; Studio</h2>
           <p class="hint" data-i18n="side.storageHint">Lưu mốc Scene Bookmarks so sánh A/B tức thì, xuất/nhập .celestia.json v5 hoặc quay Video WebM/MP4 60fps có âm thanh 3D.</p>
           <div class="bookmark-bar">
-            <label class="sr-only" for="input-bookmark-name">Tên mốc lưu (Bookmark)</label>
+            <label class="sr-only" for="input-bookmark-name" data-i18n="side.bmNameSr">Tên mốc lưu (Bookmark)</label>
             <input id="input-bookmark-name" type="text" maxlength="40" placeholder="Tên mốc (vd: Trước va chạm)..." data-i18n-placeholder="side.bmPlaceholder" />
             <button id="btn-save-bookmark" class="btn btn-secondary btn-sm" type="button" title="Lưu trạng thái hiện tại vào Bookmarks" data-i18n-title="side.bmSaveTitle">
               <span class="icon-slot" data-icon="bookmark"></span>
               <span data-i18n="side.bmSave">Lưu mốc</span>
             </button>
           </div>
-          <ul id="bookmark-list" class="bookmark-list hidden" aria-label="Danh sách Scene Bookmarks"></ul>
+          <ul id="bookmark-list" class="bookmark-list hidden" aria-label="Danh sách Scene Bookmarks" data-i18n-aria="side.bmListAria"></ul>
           <div class="btn-row-2">
             <button id="btn-export-json" class="btn btn-secondary btn-sm" type="button">
               <span class="icon-slot" data-icon="download"></span>
@@ -884,21 +908,21 @@
               </button>
             </div>
             <div class="shortcut-grid">
-              <div><kbd>Ctrl+K</kbd> Bảng lệnh nhanh (Command Palette)</div>
-              <div><kbd>Ctrl+Z / Y</kbd> Hoàn tác / Làm lại</div>
-              <div><kbd>Space</kbd> Chạy / Tạm dừng</div>
-              <div><kbd>T</kbd> Tua ngược thời gian</div>
-              <div><kbd>S</kbd> Chế độ phóng hành tinh</div>
-              <div><kbd>V</kbd> Bật/tắt Vector 3D (V/F)</div>
-              <div><kbd>G</kbd> Tương đối rộng GR 1PN</div>
-              <div><kbd>L</kbd> Học viện 5 Nhiệm vụ Lab</div>
-              <div><kbd>H</kbd> Chế độ Zen (ẩn HUD)</div>
-              <div><kbd>M</kbd> Âm thanh 3D &amp; LIGO Chirp</div>
-              <div><kbd>O</kbd> Tự xoay camera</div>
-              <div><kbd>C</kbd> Đặt lại góc nhìn camera</div>
-              <div><kbd>R</kbd> Đặt lại kịch bản / hệ hiện tại</div>
-              <div><kbd>?</kbd> Mở hướng dẫn &amp; phím tắt</div>
-              <div><kbd>Esc</kbd> Đóng Inspector / Hộp thoại</div>
+              <div><kbd>Ctrl+K</kbd> <span data-i18n="help.scCmd">Bảng lệnh nhanh (Command Palette)</span></div>
+              <div><kbd>Ctrl+Z / Y</kbd> <span data-i18n="help.scUndo">Hoàn tác / Làm lại</span></div>
+              <div><kbd>Space</kbd> <span data-i18n="help.scPlay">Chạy / Tạm dừng</span></div>
+              <div><kbd>T</kbd> <span data-i18n="help.scReverse">Tua ngược thời gian</span></div>
+              <div><kbd>S</kbd> <span data-i18n="help.scSpawn">Chế độ phóng hành tinh</span></div>
+              <div><kbd>V</kbd> <span data-i18n="help.scVectors">Bật/tắt Vector 3D (V/F)</span></div>
+              <div><kbd>G</kbd> <span data-i18n="help.scGr">Tương đối rộng GR 1PN</span></div>
+              <div><kbd>L</kbd> <span data-i18n="help.scMissions">Học viện 5 Nhiệm vụ Lab</span></div>
+              <div><kbd>H</kbd> <span data-i18n="help.scZen">Chế độ Zen (ẩn HUD)</span></div>
+              <div><kbd>M</kbd> <span data-i18n="help.scAudio">Âm thanh 3D &amp; LIGO Chirp</span></div>
+              <div><kbd>O</kbd> <span data-i18n="help.scAutoOrbit">Tự xoay camera</span></div>
+              <div><kbd>C</kbd> <span data-i18n="help.scCamera">Đặt lại góc nhìn camera</span></div>
+              <div><kbd>R</kbd> <span data-i18n="help.scReset">Đặt lại kịch bản / hệ hiện tại</span></div>
+              <div><kbd>?</kbd> <span data-i18n="help.scHelp">Mở hướng dẫn &amp; phím tắt</span></div>
+              <div><kbd>Esc</kbd> <span data-i18n="help.scEsc">Đóng Inspector / Hộp thoại</span></div>
             </div>
           </div>
         </div>

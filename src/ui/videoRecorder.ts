@@ -30,11 +30,17 @@ export class CanvasVideoRecorder {
     canvas: HTMLCanvasElement,
     onFinished: (blob: Blob, durationSec: number, ext: 'webm' | 'mp4') => void,
     onError: (msg: string) => void,
-    audioStream?: MediaStream | null
+    audioStream?: MediaStream | null,
+    locale: 'vi' | 'en' = 'vi'
   ): boolean {
+    const en = locale === 'en';
     if (this.recording) return false;
     if (!CanvasVideoRecorder.isSupported(canvas)) {
-      onError('Trình duyệt không hỗ trợ ghi video từ Canvas.');
+      onError(
+        en
+          ? 'This browser does not support recording video from Canvas.'
+          : 'Trình duyệt không hỗ trợ ghi video từ Canvas.'
+      );
       return false;
     }
 
@@ -99,7 +105,7 @@ export class CanvasVideoRecorder {
 
       localRecorder.onerror = () => {
         releaseSession();
-        onError('Ghi video gặp lỗi kỹ thuật.');
+        onError(en ? 'Video recording encountered an error.' : 'Ghi video gặp lỗi kỹ thuật.');
       };
 
       localRecorder.onstop = () => {
@@ -111,7 +117,11 @@ export class CanvasVideoRecorder {
         if (blob.size > 0) {
           onFinished(blob, durationSec, ext);
         } else {
-          onError('Video trống (trình duyệt chưa ghi được khung hình nào).');
+          onError(
+            en
+              ? 'Empty recording (no frames were captured).'
+              : 'Video trống (trình duyệt chưa ghi được khung hình nào).'
+          );
         }
       };
 
@@ -124,7 +134,11 @@ export class CanvasVideoRecorder {
       this.recording = false;
       this.recorder = null;
       this.videoStream = null;
-      onError('Không thể khởi tạo MediaRecorder trên thiết bị này.');
+      onError(
+        en
+          ? 'Could not initialize MediaRecorder on this device.'
+          : 'Không thể khởi tạo MediaRecorder trên thiết bị này.'
+      );
       return false;
     }
   }
