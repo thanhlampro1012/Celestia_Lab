@@ -239,4 +239,26 @@ test.describe('Celestia Lab v5.1 — E2E Smoke Tests', () => {
     expect(pageErrors).toEqual([]);
     expect(consoleErrors).toEqual([]);
   });
+
+  test('Thanh trên cùng không đè chữ, không đẩy nút ra ngoài màn hình', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto('/?notour=1');
+    for (const width of [320, 390, 700, 800, 841, 1024, 1241, 1366, 1721]) {
+      await page.setViewportSize({ width, height: 800 });
+      const box = await page.evaluate(() => {
+        const rect = (s: string) => document.querySelector(s)!.getBoundingClientRect();
+        const strip = document.querySelector('.telemetry-strip') as HTMLElement;
+        return {
+          brandRight: rect('.brand').right,
+          actionsLeft: rect('.top-actions').left,
+          actionsRight: rect('.top-actions').right,
+          barRight: rect('.top-bar').right,
+          stripCut: strip.scrollWidth - strip.clientWidth
+        };
+      });
+      expect(box.brandRight, `tên app ở ${width}px`).toBeLessThanOrEqual(box.actionsLeft);
+      expect(box.actionsRight, `cụm nút ở ${width}px`).toBeLessThanOrEqual(box.barRight);
+      expect(box.stripCut, `chỉ số đo ở ${width}px`).toBeLessThanOrEqual(1);
+    }
+  });
 });

@@ -138,6 +138,7 @@ body {
 
 .telemetry-strip {
   display: flex;
+  overflow: hidden;
   align-items: center;
   gap: 14px;
   min-width: 0;
@@ -233,7 +234,7 @@ body {
 .mobile-telemetry {
   display: none;
   position: fixed;
-  top: 70px;
+  top: 74px;
   left: 12px;
   z-index: 16;
   align-items: center;
@@ -1670,7 +1671,8 @@ kbd {
   visibility: hidden !important;
 }
 
-@media (max-width: 1240px) {
+/* Đủ 5 chỉ số + nhãn nút cần khoảng 1700px; hẹp hơn thì bỏ bớt để không đè lên cụm nút */
+@media (max-width: 1720px) {
   .metric-wide {
     display: none;
   }
@@ -1679,19 +1681,31 @@ kbd {
   }
 }
 
-@media (max-width: 1020px) {
+@media (max-width: 1240px) {
   .telemetry-strip {
     display: none;
   }
   .mobile-telemetry {
     display: inline-flex;
   }
-  /* Đẩy Mission Card & Orbit Preview xuống dưới mobile-telemetry ngay từ 1020px tránh overlap ở 821-1020px */
+  /* Đẩy Mission Card & Orbit Preview xuống dưới mobile-telemetry ngay từ 1240px tránh overlap ở 821-1240px */
   .mission-card {
     top: 106px;
   }
   .orbit-preview-hud {
     top: 106px;
+  }
+}
+
+@media (max-width: 940px) {
+  .subtitle {
+    display: none;
+  }
+}
+
+@media (max-width: 840px) {
+  .hide-xs {
+    display: none !important;
   }
 }
 
@@ -1761,12 +1775,6 @@ kbd {
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  .subtitle {
-    display: none;
-  }
-  .hide-xs {
-    display: none !important;
-  }
   .top-actions {
     gap: 5px;
   }
@@ -1783,6 +1791,38 @@ kbd {
   }
   .tour-card {
     bottom: 16px;
+  }
+}
+
+/* Không đủ chỗ cho tên app cạnh cụm nút: giữ h1 cho trình đọc màn hình, ẩn khỏi mắt nhìn */
+@media (max-width: 460px) {
+  .brand h1 {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+  }
+}
+
+@media (max-width: 375px) {
+  .brand-mark {
+    display: none;
+  }
+  .top-bar {
+    justify-content: flex-end;
+  }
+}
+
+@media (max-width: 340px) {
+  .top-actions {
+    gap: 3px;
+  }
+  .top-actions .btn {
+    padding: 0 6px;
+  }
+  .top-actions .btn-icon {
+    width: 36px;
+    padding: 0;
   }
 }
 
