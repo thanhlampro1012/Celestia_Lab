@@ -148,7 +148,10 @@ describe('Celestia Lab v5.0 — LIGO 2.5PN GW, Synodic L1-L5, Hohmann Burn & Bug
     let merged = false;
     let minSepBeforeMerger = initSep;
 
-    for (let step = 0; step < 1200; step++) {
+    let turns = 0;
+    let lastAngle = 0;
+    // Preset này cố ý kéo dài khoảng nửa phút, nên cần tới 90 đơn vị thời gian mô phỏng.
+    for (let step = 0; step < 1800; step++) {
       const evts = sim.step(0.05, 4);
       const gw = sim.getGravitationalWaveTelemetry();
       if (gw.amplitude > maxGwAmp) maxGwAmp = gw.amplitude;
@@ -162,12 +165,19 @@ describe('Celestia Lab v5.0 — LIGO 2.5PN GW, Synodic L1-L5, Hohmann Burn & Bug
           sim.bodies[1].position.z - sim.bodies[0].position.z
         );
         if (d < minSepBeforeMerger) minSepBeforeMerger = d;
+        const angle = Math.atan2(
+          sim.bodies[1].position.z - sim.bodies[0].position.z,
+          sim.bodies[1].position.x - sim.bodies[0].position.x
+        );
+        turns += Math.abs(Math.atan2(Math.sin(angle - lastAngle), Math.cos(angle - lastAngle)));
+        lastAngle = angle;
       }
     }
 
     expect(minSepBeforeMerger).toBeLessThan(initSep * 0.55);
     expect(maxGwAmp).toBeGreaterThan(0.2);
     expect(merged).toBe(true);
+    expect(turns / (2 * Math.PI)).toBeGreaterThan(4);
 
     // 2.5PN phản bức xạ tuân thủ Newton III -> bảo toàn tuyệt đối tổng động lượng hệ
     const afterPx = sim.bodies.reduce((s, b) => s + b.mass * b.velocity.x, 0);

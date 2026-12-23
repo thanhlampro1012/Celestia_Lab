@@ -1682,7 +1682,7 @@ export class NBodySimulation {
       survivorId: survivor.id,
       absorbedId: absorbed.id,
       position: { ...survivor.position },
-      color: isCompactMerger ? '#38bdf8' : absorbed.color,
+      color: isCompactMerger ? '#ffd9a8' : absorbed.color,
       impactEnergy,
       createdStar: !wasStar && survivor.isStar
     });

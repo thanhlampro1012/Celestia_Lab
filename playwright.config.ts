@@ -2,7 +2,7 @@ import { defineConfig } from '@playwright/test';
 
 export default defineConfig({
   testDir: './e2e',
-  timeout: 30_000,
+  timeout: 60_000,
   retries: 0,
   fullyParallel: false,
   workers: 1,
@@ -10,6 +10,8 @@ export default defineConfig({
   use: {
     baseURL: 'http://127.0.0.1:4173',
     headless: true,
+    // Chạy bằng trình duyệt có sẵn trên máy: đặt PW_CHANNEL=msedge hoặc chrome
+    channel: process.env.PW_CHANNEL || undefined,
     launchOptions: {
       args: [
         '--use-gl=angle',

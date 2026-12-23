@@ -209,17 +209,19 @@ export function createLagrangeBadgeTexture(label: string, stable: boolean): THRE
 
 export function createRadialGlowTexture(): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
-  canvas.width = 128;
-  canvas.height = 128;
+  canvas.width = 256;
+  canvas.height = 256;
   const ctx = canvas.getContext('2d');
   if (ctx) {
-    const grad = ctx.createRadialGradient(64, 64, 4, 64, 64, 64);
-    grad.addColorStop(0, 'rgba(255,255,255,1)');
-    grad.addColorStop(0.28, 'rgba(255,255,255,0.52)');
-    grad.addColorStop(0.68, 'rgba(255,255,255,0.10)');
-    grad.addColorStop(1, 'rgba(255,255,255,0)');
+    // Tắt dần theo hàm mũ như ánh sáng loé trong ống kính, không thấy mép đĩa.
+    const grad = ctx.createRadialGradient(128, 128, 0, 128, 128, 128);
+    for (let i = 0; i <= 16; i++) {
+      const t = i / 16;
+      const a = Math.exp(-4.6 * t) * (1 - t) * (1 - t);
+      grad.addColorStop(t, `rgba(255,255,255,${a.toFixed(4)})`);
+    }
     ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, 128, 128);
+    ctx.fillRect(0, 0, 256, 256);
   }
   return new THREE.CanvasTexture(canvas);
 }

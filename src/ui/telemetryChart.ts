@@ -1,6 +1,5 @@
 /**
- * Biểu đồ Astrophysics Telemetry Studio 3 chế độ (Năng lượng E/K/U, Sóng hấp dẫn LIGO h+/h×,
- * và Không gian pha quỹ đạo Phase-Space r-vr) + Xuất CSV 1 chạm cho Celestia Lab v5.0.
+ * Biểu đồ số đo trong bàn máy: năng lượng, sóng hấp dẫn, và quãng xa gần của vật đang chọn. Xuất được CSV.
  */
 
 export type TelemetryChartMode = 'energy' | 'gw' | 'phase';
@@ -15,6 +14,19 @@ export interface EnergySample {
   gwFreq?: number;
   phaseR?: number | null;
   phaseVr?: number | null;
+}
+
+const TEXT_FONT = '"Hanken Grotesk", system-ui, sans-serif';
+const INK = '#eceae4';
+const INK_2 = '#aaa7a0';
+/** Hai màu đã kiểm: phân biệt được với người mù màu và đủ rõ trên nền tối. */
+const WARM = '#c97a2b';
+const COOL = '#5f93d8';
+
+interface Series {
+  name: string;
+  color: string;
+  get: (s: EnergySample) => number;
 }
 
 export class EnergyTelemetryChart {
@@ -115,169 +127,122 @@ export class EnergyTelemetryChart {
     ctx.save();
     ctx.scale(dpr, dpr);
     ctx.clearRect(0, 0, cssW, cssH);
+    ctx.font = `500 13px ${TEXT_FONT}`;
+    ctx.textBaseline = 'middle';
+    ctx.lineJoin = 'round';
 
-    ctx.fillStyle = 'rgba(4, 7, 18, 0.78)';
-    ctx.fillRect(0, 0, cssW, cssH);
-
-    ctx.strokeStyle = 'rgba(148, 163, 184, 0.14)';
-    ctx.lineWidth = 1;
-    for (let i = 1; i <= 3; i++) {
-      const y = (cssH * i) / 4;
-      ctx.beginPath();
-      ctx.moveTo(0, y);
-      ctx.lineTo(cssW, y);
-      ctx.stroke();
-    }
-
-    const n = this.samples.length;
-    if (n < 2) {
-      ctx.fillStyle = 'rgba(148, 163, 184, 0.6)';
-      ctx.font = '11px "JetBrains Mono", monospace';
-      ctx.fillText(
-        this.locale === 'en' ? 'Collecting telemetry data...' : 'Đang thu thập dữ liệu đo đạc...',
-        10,
-        cssH / 2 + 4
-      );
-      ctx.restore();
-      return;
-    }
-
-    if (this.mode === 'gw') {
-      this.renderGwStrain(ctx, cssW, cssH);
-      ctx.restore();
-      return;
-    }
-
-    if (this.mode === 'phase') {
-      this.renderPhaseSpace(ctx, cssW, cssH);
-      ctx.restore();
-      return;
-    }
-
-    let minVal = Infinity;
-    let maxVal = -Infinity;
-    for (let i = 0; i < n; i++) {
-      const s = this.samples[i];
-      if (s.total < minVal) minVal = s.total;
-      if (s.total > maxVal) maxVal = s.total;
-      if (s.kinetic < minVal) minVal = s.kinetic;
-      if (s.kinetic > maxVal) maxVal = s.kinetic;
-      if (s.potential < minVal) minVal = s.potential;
-      if (s.potential > maxVal) maxVal = s.potential;
-    }
-
-    const pad = Math.max((maxVal - minVal) * 0.12, 1);
-    minVal -= pad;
-    maxVal += pad;
-    const range = Math.max(maxVal - minVal, 1e-6);
-
-    const mapY = (v: number): number => {
-      const norm = (v - minVal) / range;
-      return cssH - 6 - norm * (cssH - 12);
-    };
-
-    if (minVal < 0 && maxVal > 0) {
-      const y0 = mapY(0);
-      ctx.strokeStyle = 'rgba(148, 163, 184, 0.32)';
-      ctx.setLineDash([4, 4]);
-      ctx.beginPath();
-      ctx.moveTo(0, y0);
-      ctx.lineTo(cssW, y0);
-      ctx.stroke();
-      ctx.setLineDash([]);
-    }
-
-    const drawSeries = (getter: (s: EnergySample) => number, color: string, width: number): void => {
-      ctx.strokeStyle = color;
-      ctx.lineWidth = width;
-      ctx.beginPath();
-      for (let i = 0; i < n; i++) {
-        const x = (i / (this.maxSamples - 1)) * (cssW - 12) + 6;
-        const y = mapY(getter(this.samples[i]));
-        if (i === 0) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
-      }
-      ctx.stroke();
-
-      const lastX = ((n - 1) / (this.maxSamples - 1)) * (cssW - 12) + 6;
-      const lastY = mapY(getter(this.samples[n - 1]));
-      ctx.fillStyle = color;
-      ctx.beginPath();
-      ctx.arc(lastX, lastY, width + 0.8, 0, Math.PI * 2);
-      ctx.fill();
-    };
-
-    drawSeries((s) => s.potential, '#a78bfa', 1.3);
-    drawSeries((s) => s.kinetic, '#fbbf24', 1.3);
-    drawSeries((s) => s.total, '#38bdf8', 2.0);
-
+    if (this.mode === 'phase') this.renderPhaseSpace(ctx, cssW, cssH);
+    else if (this.samples.length < 2) this.note(ctx, cssH, this.locale === 'en' ? 'Gathering readings.' : 'Đang gom số đo.');
+    else if (this.mode === 'gw') this.renderGwStrain(ctx, cssW, cssH);
+    else this.renderEnergy(ctx, cssW, cssH);
     ctx.restore();
   }
 
-  private renderGwStrain(ctx: CanvasRenderingContext2D, cssW: number, cssH: number): void {
-    const n = this.samples.length;
-    let peak = 0.15;
-    for (let i = 0; i < n; i++) {
-      const a = Math.abs(this.samples[i].gwPlus ?? 0);
-      const b = Math.abs(this.samples[i].gwCross ?? 0);
-      if (a > peak) peak = a;
-      if (b > peak) peak = b;
-    }
-    const midY = cssH * 0.5;
-    const scaleY = (cssH * 0.42) / peak;
+  private note(ctx: CanvasRenderingContext2D, cssH: number, text: string): void {
+    ctx.fillStyle = INK_2;
+    ctx.fillText(text, 0, cssH / 2);
+  }
 
-    ctx.strokeStyle = 'rgba(148, 163, 184, 0.3)';
-    ctx.setLineDash([4, 4]);
+  private zeroLine(ctx: CanvasRenderingContext2D, y: number, right: number): void {
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)';
+    ctx.lineWidth = 1;
     ctx.beginPath();
-    ctx.moveTo(0, midY);
-    ctx.lineTo(cssW, midY);
+    ctx.moveTo(0, y);
+    ctx.lineTo(right, y);
     ctx.stroke();
-    ctx.setLineDash([]);
+  }
 
-    const drawWave = (getter: (s: EnergySample) => number, color: string, width: number) => {
-      ctx.strokeStyle = color;
-      ctx.lineWidth = width;
+  /** Vẽ các đường, rồi ghi tên từng đường ngay cạnh điểm cuối. Tên không đè lên nhau. */
+  private drawSeries(ctx: CanvasRenderingContext2D, cssW: number, cssH: number, series: Series[], mapY: (v: number) => number): void {
+    const n = this.samples.length;
+    const labelW = Math.max(...series.map((s) => ctx.measureText(s.name).width));
+    const right = cssW - labelW - 14;
+    const lastX = ((n - 1) / (this.maxSamples - 1)) * right;
+    const ends: Array<{ y: number; name: string }> = [];
+    for (const s of series) {
+      ctx.strokeStyle = s.color;
+      ctx.lineWidth = 2;
       ctx.beginPath();
       for (let i = 0; i < n; i++) {
-        const x = (i / (this.maxSamples - 1)) * (cssW - 12) + 6;
-        const y = midY - getter(this.samples[i]) * scaleY;
+        const x = (i / (this.maxSamples - 1)) * right;
+        const y = mapY(s.get(this.samples[i]));
         if (i === 0) ctx.moveTo(x, y);
         else ctx.lineTo(x, y);
       }
       ctx.stroke();
-    };
+      const y = mapY(s.get(this.samples[n - 1]));
+      ctx.fillStyle = s.color;
+      ctx.beginPath();
+      ctx.arc(lastX, y, 3.5, 0, Math.PI * 2);
+      ctx.fill();
+      ends.push({ y, name: s.name });
+    }
+    ends.sort((a, b) => a.y - b.y);
+    const gap = 16;
+    for (let i = 1; i < ends.length; i++) ends[i].y = Math.max(ends[i].y, ends[i - 1].y + gap);
+    let floor = cssH - 8;
+    for (let i = ends.length - 1; i >= 0; i--) {
+      ends[i].y = Math.min(ends[i].y, floor);
+      floor = ends[i].y - gap;
+    }
+    ctx.fillStyle = INK;
+    for (const e of ends) ctx.fillText(e.name, lastX + 10, Math.max(8, e.y));
+  }
 
-    drawWave((s) => s.gwCross ?? 0, '#c084fc', 1.25);
-    drawWave((s) => s.gwPlus ?? 0, '#22d3ee', 1.9);
+  private renderEnergy(ctx: CanvasRenderingContext2D, cssW: number, cssH: number): void {
+    const en = this.locale === 'en';
+    const series: Series[] = [
+      { name: en ? 'pull' : 'lực hút', color: COOL, get: (s) => s.potential },
+      { name: en ? 'motion' : 'chuyển động', color: WARM, get: (s) => s.kinetic },
+      { name: en ? 'total' : 'tổng', color: INK, get: (s) => s.total }
+    ];
+    let min = Infinity;
+    let max = -Infinity;
+    for (const smp of this.samples) {
+      for (const s of series) {
+        min = Math.min(min, s.get(smp));
+        max = Math.max(max, s.get(smp));
+      }
+    }
+    const range = Math.max(max - min, 1);
+    const mapY = (v: number): number => cssH - 8 - ((v - min) / range) * (cssH - 16);
+    if (min < 0 && max > 0) this.zeroLine(ctx, mapY(0), cssW);
+    this.drawSeries(ctx, cssW, cssH, series, mapY);
+  }
 
-    const last = this.samples[n - 1];
-    ctx.fillStyle = 'rgba(186, 230, 253, 0.85)';
-    ctx.font = '10px "JetBrains Mono", monospace';
-    ctx.fillText(
-      `h+=${(last.gwPlus ?? 0).toFixed(2)}  f=${(last.gwFreq ?? 0).toFixed(2)} Hz`,
-      8,
-      13
+  private renderGwStrain(ctx: CanvasRenderingContext2D, cssW: number, cssH: number): void {
+    const en = this.locale === 'en';
+    let peak = 0.15;
+    for (const s of this.samples) peak = Math.max(peak, Math.abs(s.gwPlus ?? 0), Math.abs(s.gwCross ?? 0));
+    const top = 20;
+    const midY = top + (cssH - top) / 2;
+    const scaleY = ((cssH - top) * 0.44) / peak;
+    this.zeroLine(ctx, midY, cssW);
+    this.drawSeries(
+      ctx,
+      cssW,
+      cssH,
+      [
+        { name: en ? 'slanted' : 'xiên', color: COOL, get: (s) => s.gwCross ?? 0 },
+        { name: en ? 'upright' : 'đứng', color: WARM, get: (s) => s.gwPlus ?? 0 }
+      ],
+      (v) => midY - v * scaleY
     );
+    const f = (this.samples[this.samples.length - 1].gwFreq ?? 0).toFixed(2);
+    ctx.fillStyle = INK_2;
+    ctx.fillText(en ? `${f} waves a second` : `${f} đợt sóng mỗi giây`, 0, 8);
   }
 
   private renderPhaseSpace(ctx: CanvasRenderingContext2D, cssW: number, cssH: number): void {
+    const en = this.locale === 'en';
     const pts: Array<{ r: number; vr: number }> = [];
-    for (let i = 0; i < this.samples.length; i++) {
-      const s = this.samples[i];
+    for (const s of this.samples) {
       if (s.phaseR !== undefined && s.phaseR !== null && s.phaseVr !== undefined && s.phaseVr !== null) {
         pts.push({ r: s.phaseR, vr: s.phaseVr });
       }
     }
     if (pts.length < 2) {
-      ctx.fillStyle = 'rgba(148, 163, 184, 0.65)';
-      ctx.font = '10.5px "JetBrains Mono", monospace';
-      ctx.fillText(
-        this.locale === 'en'
-          ? 'Click a body to plot Phase-Space (r, vr)'
-          : 'Click 1 thiên thể để vẽ Phase-Space (r, vr)',
-        8,
-        cssH / 2 + 4
-      );
+      this.note(ctx, cssH, en ? 'Select a body to see it here.' : 'Chọn một vật để xem ở đây.');
       return;
     }
 
@@ -285,46 +250,34 @@ export class EnergyTelemetryChart {
     let maxR = -Infinity;
     let maxVr = 0.5;
     for (const p of pts) {
-      if (p.r < minR) minR = p.r;
-      if (p.r > maxR) maxR = p.r;
-      if (Math.abs(p.vr) > maxVr) maxVr = Math.abs(p.vr);
+      minR = Math.min(minR, p.r);
+      maxR = Math.max(maxR, p.r);
+      maxVr = Math.max(maxVr, Math.abs(p.vr));
     }
-    const spanR = Math.max(maxR - minR, 0.5);
-    const padR = spanR * 0.14;
-    minR -= padR;
-    maxR += padR;
+    const pad = Math.max(maxR - minR, 0.5) * 0.14;
+    minR -= pad;
+    maxR += pad;
+    const midY = cssH / 2;
+    const mapX = (r: number): number => 6 + ((r - minR) / (maxR - minR)) * (cssW - 12);
+    const mapY = (vr: number): number => midY - (vr / maxVr) * (cssH / 2 - 24);
+    this.zeroLine(ctx, midY, cssW);
 
-    const midY = cssH * 0.5;
-    ctx.strokeStyle = 'rgba(148, 163, 184, 0.28)';
-    ctx.setLineDash([3, 3]);
+    ctx.strokeStyle = WARM;
+    ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.moveTo(6, midY);
-    ctx.lineTo(cssW - 6, midY);
+    pts.forEach((p, i) => (i === 0 ? ctx.moveTo(mapX(p.r), mapY(p.vr)) : ctx.lineTo(mapX(p.r), mapY(p.vr))));
     ctx.stroke();
-    ctx.setLineDash([]);
-
-    ctx.strokeStyle = '#34d399';
-    ctx.lineWidth = 1.65;
-    ctx.beginPath();
-    for (let i = 0; i < pts.length; i++) {
-      const x = 10 + ((pts[i].r - minR) / (maxR - minR)) * (cssW - 20);
-      const y = midY - (pts[i].vr / (maxVr * 1.15)) * (cssH * 0.42);
-      if (i === 0) ctx.moveTo(x, y);
-      else ctx.lineTo(x, y);
-    }
-    ctx.stroke();
-
     const last = pts[pts.length - 1];
-    const lx = 10 + ((last.r - minR) / (maxR - minR)) * (cssW - 20);
-    const ly = midY - (last.vr / (maxVr * 1.15)) * (cssH * 0.42);
-    ctx.fillStyle = '#fde047';
+    ctx.fillStyle = INK;
     ctx.beginPath();
-    ctx.arc(lx, ly, 3.2, 0, Math.PI * 2);
+    ctx.arc(mapX(last.r), mapY(last.vr), 4, 0, Math.PI * 2);
     ctx.fill();
 
-    ctx.fillStyle = 'rgba(167, 243, 208, 0.85)';
-    ctx.font = '10px "JetBrains Mono", monospace';
-    ctx.fillText(`r=${last.r.toFixed(1)}  vr=${last.vr.toFixed(2)}`, 8, 13);
+    ctx.fillStyle = INK_2;
+    ctx.fillText(en ? 'moving away' : 'đang ra xa', 0, 8);
+    ctx.fillText(en ? 'coming closer' : 'đang lại gần', 0, cssH - 8);
+    ctx.textAlign = 'right';
+    ctx.fillText(en ? 'far' : 'xa', cssW, cssH - 8);
   }
 
   public dispose(): void {

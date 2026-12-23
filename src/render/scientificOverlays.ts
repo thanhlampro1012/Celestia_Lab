@@ -48,7 +48,7 @@ export class ScientificOverlaysManager {
   // Shared geometries thuộc sở hữu của overlays manager
   private readonly unitArrowGeo = createUnitArrowGeometry();
   private readonly coronalLoopGeo = createCoronalLoopRibbonGeometry(20);
-  private readonly asteroidRockGeo = new THREE.DodecahedronGeometry(0.18, 0);
+  private readonly asteroidRockGeo = new THREE.DodecahedronGeometry(0.1, 0);
 
   // Gravity Well 2.5PN
   private readonly gravityWellMesh: THREE.Mesh;
@@ -191,12 +191,12 @@ export class ScientificOverlaysManager {
     this.scene.add(this.asteroidBeltMesh);
 
     // 5. 3D Lagrange Points (L1–L5) + Hill Sphere & Roche Limit Fresnel Shells
-    this.hillSphereMat = createSynodicShellMaterial('#34d399', 0.42);
+    this.hillSphereMat = createSynodicShellMaterial('#9fb8ae', 0.16);
     this.hillSphereMesh = new THREE.Mesh(unitSphereMedGeo, this.hillSphereMat);
     this.hillSphereMesh.visible = false;
     this.hillSphereMesh.frustumCulled = false;
 
-    this.rocheSphereMat = createSynodicShellMaterial('#fb7185', 0.48);
+    this.rocheSphereMat = createSynodicShellMaterial('#d8a08a', 0.2);
     this.rocheSphereMesh = new THREE.Mesh(unitSphereMedGeo, this.rocheSphereMat);
     this.rocheSphereMesh.visible = false;
     this.rocheSphereMesh.frustumCulled = false;

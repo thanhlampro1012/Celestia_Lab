@@ -207,7 +207,7 @@ export class CommandPaletteController {
         li.appendChild(kbd);
       }
 
-      li.addEventListener('mouseenter', () => {
+      li.addEventListener('mousemove', () => {
         if (this.activeIdx !== idx) {
           this.activeIdx = idx;
           this.syncActiveHighlight();

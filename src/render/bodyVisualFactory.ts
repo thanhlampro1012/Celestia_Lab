@@ -163,14 +163,14 @@ export function createBodyVisualMesh(
       map: ctx.glowTexture,
       color,
       transparent: true,
-      opacity: ctx.customShadersEnabled ? 0.52 : 0.85,
+      opacity: ctx.customShadersEnabled ? 0.95 : 1,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       fog: false
     });
     materials.push(spriteMat);
     halo = new THREE.Sprite(spriteMat);
-    halo.scale.setScalar(radius * 5.8);
+    halo.scale.setScalar(radius * 9.5);
     group.add(halo);
 
     if (!ctx.customShadersEnabled) {
@@ -227,7 +227,7 @@ export function createBodyVisualMesh(
       map: ctx.glowTexture,
       color,
       transparent: true,
-      opacity: 0.18,
+      opacity: 0.3,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       fog: false

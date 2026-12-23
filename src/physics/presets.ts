@@ -17,6 +17,8 @@ export interface CelestialPreset {
   recommendedCamera?: {
     position: Vec3;
     target?: Vec3;
+    /** Cảnh rộng ngang: trên màn hình dọc máy quay lùi ra bấy nhiêu lần. */
+    portraitDistance?: number;
   };
   bodies: () => BodySeed[];
 }
@@ -33,6 +35,21 @@ function circularSpeed(
 ): number {
   const softSq = radius * radius + softening * softening;
   return Math.sqrt((G * (centralMass + bodyMass) * radius * radius) / Math.pow(softSq, 1.5));
+}
+
+/**
+ * Vận tốc giữ được quỹ đạo gần tròn quanh hố đen khi bật thuyết tương đối.
+ * Phóng bằng vận tốc Newton thì vật rơi thẳng vào hố đen. Hệ số 4.2 đo bằng cách thử r từ 10 đến 34 với M = 850.
+ */
+function relativisticCircularSpeed(
+  G: number,
+  centralMass: number,
+  radius: number,
+  bodyMass = 0,
+  softening = 0.2
+): number {
+  const boost = Math.sqrt(1 + (4.2 * (centralMass / 850)) / radius);
+  return circularSpeed(G, centralMass, radius, bodyMass, softening) * boost;
 }
 
 /**
@@ -140,7 +157,9 @@ function generateSpiralGalaxy(params: SpiralGalaxyParams): BodySeed[] {
     }
   ];
 
-  const starMass = 0.24;
+  // Sao đủ nhẹ để nhánh xoắn giữ dáng, không tự vón thành cục trước khi hai thiên hà gặp nhau.
+  const starMass = 0.05;
+  const innerRadius = 3.2;
   const radii: number[] = [];
   const isBulgeArr: boolean[] = [];
 
@@ -149,10 +168,10 @@ function generateSpiralGalaxy(params: SpiralGalaxyParams): BodySeed[] {
     isBulgeArr.push(isBulge);
     if (isBulge) {
       const u = rand();
-      radii.push(coreRadius * 1.9 + Math.pow(u, 1.45) * (diskRadius * 0.28));
+      radii.push(innerRadius + Math.pow(u, 1.8) * (diskRadius * 0.3));
     } else {
       const u = rand();
-      radii.push(coreRadius * 2.4 + Math.pow(u, 0.85) * (diskRadius - coreRadius * 2.4));
+      radii.push(innerRadius * 1.5 + Math.pow(u, 0.95) * (diskRadius - innerRadius * 1.5));
     }
   }
 
@@ -173,13 +192,17 @@ function generateSpiralGalaxy(params: SpiralGalaxyParams): BodySeed[] {
 
     if (isBulge) {
       angle = rand() * Math.PI * 2;
-      localY = (rand() - 0.5) * (r * 0.42);
+      localY = (rand() + rand() - 1) * Math.max(1.6, 4.2 - r * 0.25);
       color = bulgePalette[Math.floor(rand() * bulgePalette.length)];
     } else {
       const armIndex = i % arms;
       const baseArmAngle = (armIndex / arms) * Math.PI * 2;
       const spiralTwist = Math.log(1 + r * 0.32) * 2.15 * spinDirection;
-      const scatter = (rand() - 0.5) * (0.48 + (r / diskRadius) * 0.55);
+      // Hai phần ba bám nhánh xoắn (đặc ở giữa nhánh, loang ra mép), phần còn lại rải đều khắp đĩa
+      const inArm = i % 3 !== 0;
+      const scatter = inArm
+        ? (rand() + rand() + rand() - 1.5) * 0.92
+        : (rand() - 0.5) * Math.PI * 2;
       angle = baseArmAngle + spiralTwist + scatter;
       const thickness = 0.65 + (1 - r / diskRadius) * 1.1;
       localY = (rand() - 0.5) * thickness;
@@ -205,7 +228,8 @@ function generateSpiralGalaxy(params: SpiralGalaxyParams): BodySeed[] {
       id: `${prefix}_s_${i + 1}`,
       name: `${prefix.toUpperCase()}-${i + 1}`,
       mass: starMass,
-      radius: isBulge ? 0.34 + rand() * 0.14 : 0.28 + rand() * 0.16,
+      // Ít ngôi to, rất nhiều ngôi nhỏ
+      radius: 0.16 + (isBulge ? 0.1 : 0.02) + Math.pow(rand(), 5) * 0.34,
       color,
       isStar: true,
       position: {
@@ -227,15 +251,18 @@ function generateSpiralGalaxy(params: SpiralGalaxyParams): BodySeed[] {
 export const CELESTIA_PRESETS: CelestialPreset[] = [
   {
     id: 'solar-mini',
-    name: 'Hệ Mặt Trời Thu Nhỏ',
-    tag: 'Ổn định',
+    name: 'Hệ mặt trời thu nhỏ',
+    tag: '6 vật',
     description:
-      'Ngôi sao Helios cùng 3 hành tinh nghiêng nhẹ, 1 vệ tinh Luna (trong Hill Sphere) và 1 sao chổi Halley-X.',
+      'Một ngôi sao, ba hành tinh, một mặt trăng bám theo Terra và ngôi sao chổi cứ đi rồi lại về.',
     defaultG: 1.0,
     bodies: () => {
       const G = 1.0;
       const M = 260;
-      const vEarth = circularSpeed(G, M, 18, 2.4);
+      // Terra phải đủ nặng, nếu không ngôi sao giật mất mặt trăng và nó rơi xuống hành tinh
+      const mTerra = 7;
+      const vEarth = circularSpeed(G, M, 18, mTerra);
+      const moonDistance = 1.42;
       return zeroCenterOfMomentum([
         {
           id: 'sun',
@@ -259,8 +286,8 @@ export const CELESTIA_PRESETS: CelestialPreset[] = [
         {
           id: 'terra',
           name: 'Terra',
-          mass: 2.4,
-          radius: 0.95,
+          mass: mTerra,
+          radius: 0.85,
           color: '#38bdf8',
           position: { x: 18, y: 0, z: 0 },
           velocity: { x: 0, y: 0, z: vEarth }
@@ -268,11 +295,11 @@ export const CELESTIA_PRESETS: CelestialPreset[] = [
         {
           id: 'luna',
           name: 'Luna',
-          mass: 0.08,
-          radius: 0.32,
+          mass: 0.06,
+          radius: 0.24,
           color: '#cbd5e1',
-          position: { x: 19.45, y: 0.12, z: 0 },
-          velocity: { x: 0, y: 0.08, z: vEarth + circularSpeed(G, 2.4, 1.45, 0.08) }
+          position: { x: 18 + moonDistance, y: 0.08, z: 0 },
+          velocity: { x: 0, y: 0.05, z: vEarth + circularSpeed(G, mTerra, moonDistance, 0.06) }
         },
         {
           id: 'jove',
@@ -297,9 +324,9 @@ export const CELESTIA_PRESETS: CelestialPreset[] = [
   },
   {
     id: 'binary-stars',
-    name: 'Hệ Sao Đôi (Binary)',
-    tag: 'Quỹ đạo phức',
-    description: 'Hai ngôi sao quay quanh tâm khối chung cùng các hành tinh circumbinary.',
+    name: 'Hai mặt trời',
+    tag: '4 vật',
+    description: 'Hai ngôi sao nặng ngang nhau dìu nhau quanh một điểm trống. Trên các hành tinh ở đây, mỗi ngày có hai lần bình minh.',
     defaultG: 1.0,
     bodies: () => {
       const M = 180;
@@ -350,10 +377,10 @@ export const CELESTIA_PRESETS: CelestialPreset[] = [
   },
   {
     id: 'figure-eight',
-    name: 'Bài toán 3 Vật (Số 8)',
-    tag: 'Yoshida 4',
+    name: 'Vũ điệu số tám',
+    tag: '3 vật',
     description:
-      'Nghiệm tuần hoàn kinh điển Chenciner & Montgomery (2000): 3 sao rượt nhau hình số 8 (khuyên dùng Yoshida Bậc 4).',
+      'Ba ngôi sao đuổi nhau trên cùng một đường hình số 8. Người ta chỉ tìm ra lời giải này vào năm 1993.',
     defaultG: 1.0,
     defaultSoftening: 0.004,
     recommendedScheme: 'yoshida4',
@@ -398,10 +425,10 @@ export const CELESTIA_PRESETS: CelestialPreset[] = [
   },
   {
     id: 'lagrange-trojans',
-    name: 'Điểm Lagrange L4/L5',
-    tag: 'Cơ học quỹ đạo',
+    name: 'Chỗ đứng yên giữa trời',
+    tag: '13 vật',
     description:
-      'Ngôi sao Solis, hành tinh khí Jove cùng 2 cụm tiểu hành tinh Trojan ổn định tại ±60° (L4/L5) và tàu JWST-X ở L2.',
+      'Có những điểm mà lực kéo của sao và hành tinh cân nhau. Đám tiểu hành tinh đậu ở đó, kính JWST cũng vậy.',
     defaultG: 1.0,
     defaultSoftening: 0.08,
     defaultCollisions: true,
@@ -423,7 +450,9 @@ export const CELESTIA_PRESETS: CelestialPreset[] = [
       // Nghiệm chính xác bậc 3 điểm L2: γ_L2 = α + α²/3 - α³/9 với α = (μ/3)^(1/3)
       const alpha = Math.cbrt(mu / 3);
       const gammaL2 = alpha + (alpha * alpha) / 3 - (alpha * alpha * alpha) / 9;
-      const rL2 = R * (1 + gammaL2);
+      // L2 không bền. Đặt nhỉnh ra ngoài một chút để kính trôi dần ra xa, thay vì rơi vào hành tinh
+      const rL2 = R * (1 + gammaL2) * 1.004;
+      const xBary = (mJove * R) / (M + mJove);
 
       const list: BodySeed[] = [
         {
@@ -438,7 +467,7 @@ export const CELESTIA_PRESETS: CelestialPreset[] = [
         },
         {
           id: 'jove-l',
-          name: 'Jove (Khí)',
+          name: 'Jove',
           mass: mJove,
           radius: 1.55,
           color: '#c084fc',
@@ -447,7 +476,7 @@ export const CELESTIA_PRESETS: CelestialPreset[] = [
         },
         {
           id: 'jwst-l2',
-          name: 'JWST-X (L2)',
+          name: 'Kính JWST',
           mass: 0.01,
           radius: 0.3,
           color: '#facc15',
@@ -456,33 +485,25 @@ export const CELESTIA_PRESETS: CelestialPreset[] = [
         }
       ];
 
-      // Rải đều 6 tiểu hành tinh mỗi cụm L4 (+60°) và L5 (-60°) với khoảng cách >= 2.2 (0 tự va chạm, bền vững nhiều vòng!)
+      // Mỗi bên 5 tiểu hành tinh, giãn 0.12 rad: đủ xa để chúng đung đưa mà không chạm nhau trong vài phút
       for (const camp of [
         { label: 'L4-Greek', baseAngle: Math.PI / 3, color: '#34d399' },
         { label: 'L5-Trojan', baseAngle: -Math.PI / 3, color: '#f472b6' }
       ]) {
-        for (let i = 0; i < 6; i++) {
-          const dAngle = (i - 2.5) * 0.095;
-          const dR = ((i % 2 === 0 ? 1 : -1) * 0.45);
-          const ang = camp.baseAngle + dAngle;
-          const ri = R + dR;
-          const vi = omega * ri;
+        for (let i = 0; i < 5; i++) {
+          const ang = camp.baseAngle + (i - 2) * 0.12;
+          const ri = R + (i % 2 === 0 ? 0.1 : -0.1);
+          const x = Math.cos(ang) * ri;
+          const z = Math.sin(ang) * ri;
           list.push({
             id: `${camp.label.toLowerCase()}_${i + 1}`,
             name: `${camp.label}-${i + 1}`,
-            mass: 0.01,
-            radius: 0.28,
+            mass: 0.001,
+            radius: 0.2,
             color: camp.color,
-            position: {
-              x: Math.cos(ang) * ri,
-              y: ((i % 3) - 1) * 0.25,
-              z: Math.sin(ang) * ri
-            },
-            velocity: {
-              x: -Math.sin(ang) * vi,
-              y: 0,
-              z: Math.cos(ang) * vi
-            }
+            position: { x, y: 0, z },
+            // Quay quanh tâm khối chung chứ không phải quanh ngôi sao
+            velocity: { x: -omega * z, y: 0, z: omega * (x - xBary) + omega * xBary }
           });
         }
       }
@@ -492,9 +513,9 @@ export const CELESTIA_PRESETS: CelestialPreset[] = [
   },
   {
     id: 'accretion-disk',
-    name: 'Đĩa Bồi Tụ (Va chạm)',
-    tag: '24 thiên thể',
-    description: 'Đám mây tiểu hành tinh xoay quanh ngôi sao nặng, va chạm và gộp khối tạo hành tinh lớn.',
+    name: 'Đá gom thành hành tinh',
+    tag: '24 vật',
+    description: 'Một đám đá quay quanh ngôi sao. Chúng va nhau, dính vào nhau và lớn dần lên.',
     defaultG: 1.0,
     bodies: () => {
       const G = 1.0;
@@ -511,7 +532,7 @@ export const CELESTIA_PRESETS: CelestialPreset[] = [
           velocity: { x: 0, y: 0, z: 0 }
         }
       ];
-      const palette = ['#38bdf8', '#818cf8', '#f472b6', '#fb923c', '#34d399', '#e2e8f0'];
+      const palette = ['#b8a48c', '#8f8a84', '#a8795a', '#c9bda8', '#7d8791', '#d6cfc2'];
       for (let i = 0; i < 23; i++) {
         const angle = (i / 23) * Math.PI * 2 + (i % 3) * 0.14;
         const r = 10 + (i % 7) * 3.8 + i * 0.35;
@@ -533,16 +554,16 @@ export const CELESTIA_PRESETS: CelestialPreset[] = [
   },
   {
     id: 'black-hole-system',
-    name: 'Hố Đen Gargantua',
-    tag: 'GR 1PN • Jets',
+    name: 'Gargantua',
+    tag: '19 vật',
     description:
-      'Hố đen siêu nặng kèm tia tương đối tính 2 cực, thấu kính hấp dẫn, hiệu ứng tiến động GR 1PN và sao đồng hành.',
+      'Hố đen nặng gấp 850 lần một ngôi sao nhỏ. Bay quá gần thì không còn đường quay lại.',
     defaultG: 1.0,
     defaultSoftening: 0.2,
     defaultCollisions: true,
     defaultTrails: true,
     defaultRelativity: true,
-    recommendedSpeed: 0.9,
+    recommendedSpeed: 1.0,
     recommendedCamera: {
       position: { x: 0, y: 20, z: 54 },
       target: { x: 0, y: 0, z: 0 }
@@ -568,8 +589,8 @@ export const CELESTIA_PRESETS: CelestialPreset[] = [
           mass: 1.2,
           radius: 0.82,
           color: '#38bdf8',
-          position: { x: 14.5, y: 0.4, z: 0 },
-          velocity: { x: 0, y: 0.2, z: circularSpeed(G, M, 14.5, 1.2, 0.2) * 0.94 }
+          position: { x: 13, y: 0.2, z: 0 },
+          velocity: { x: 0, y: 0.1, z: relativisticCircularSpeed(G, M, 13, 1.2) }
         },
         {
           id: 'mann-ice',
@@ -578,17 +599,18 @@ export const CELESTIA_PRESETS: CelestialPreset[] = [
           radius: 1.05,
           color: '#bae6fd',
           position: { x: -23.5, y: -1.6, z: 4 },
-          velocity: { x: 0.35, y: 0.25, z: -circularSpeed(G, M, 23.8, 2.1, 0.2) }
+          velocity: { x: 0.35, y: 0.25, z: -relativisticCircularSpeed(G, M, 23.8, 2.1) }
         },
         {
           id: 'pantagruel',
-          name: 'Pantagruel (Sao)',
-          mass: 48,
+          name: 'Pantagruel',
+          // Nặng hơn nữa thì ngôi sao này xô Miller vào hố đen
+          mass: 6,
           radius: 1.75,
           color: '#93c5fd',
           isStar: true,
           position: { x: 0, y: 2.8, z: -34 },
-          velocity: { x: circularSpeed(G, M, 34, 48, 0.2) * 0.96, y: -0.18, z: 0 }
+          velocity: { x: relativisticCircularSpeed(G, M, 34, 6) * 0.98, y: -0.18, z: 0 }
         },
         {
           id: 'edmunds',
@@ -597,30 +619,32 @@ export const CELESTIA_PRESETS: CelestialPreset[] = [
           radius: 1.1,
           color: '#fbbf24',
           position: { x: 45, y: -3.2, z: 8 },
-          velocity: { x: -0.5, y: 0.35, z: circularSpeed(G, M, 45.7, 2.6, 0.2) * 0.98 }
+          velocity: { x: -0.5, y: 0.35, z: relativisticCircularSpeed(G, M, 45.7, 2.6) }
         }
       ];
 
       const debrisColors = ['#fde047', '#fb923c', '#f97316', '#f43f5e', '#38bdf8'];
+      // Mảnh vụn đi thành hai vòng cách đều, để chúng còn quay lâu chứ không rơi hết trong mười giây đầu
       for (let i = 0; i < 14; i++) {
-        const angle = (i / 14) * Math.PI * 2 + rand() * 0.35;
-        const r = 10.8 + rand() * 9.5;
-        const mDebris = 0.15 + rand() * 0.25;
-        const speed = circularSpeed(G, M, r, mDebris, 0.2) * (0.95 + rand() * 0.08);
+        const outer = i % 2;
+        const angle = (Math.floor(i / 2) / 7) * Math.PI * 2 + outer * 0.45;
+        const r = outer ? 18.6 : 16;
+        const mDebris = 0.01 + rand() * 0.01;
+        const speed = relativisticCircularSpeed(G, M, r, mDebris);
         list.push({
           id: `accretion_${i + 1}`,
           name: `Plasma-${i + 1}`,
           mass: mDebris,
-          radius: 0.3 + rand() * 0.16,
+          radius: 0.18 + rand() * 0.12,
           color: debrisColors[i % debrisColors.length],
           position: {
             x: Math.cos(angle) * r,
-            y: (rand() - 0.5) * 1.4,
+            y: (rand() - 0.5) * 0.3,
             z: Math.sin(angle) * r
           },
           velocity: {
             x: -Math.sin(angle) * speed,
-            y: (rand() - 0.5) * 0.15,
+            y: (rand() - 0.5) * 0.08,
             z: Math.cos(angle) * speed
           }
         });
@@ -631,17 +655,17 @@ export const CELESTIA_PRESETS: CelestialPreset[] = [
   },
   {
     id: 'tidal-disruption',
-    name: 'Xé Toạc Thủy Triều (TDE)',
-    tag: 'Roche • GR 1PN',
+    name: 'Bị kéo thành sợi',
+    tag: '5 vật',
     description:
-      'Hành tinh băng và ngôi sao trẻ lao sát Giới hạn Roche của Hố đen Sagittarius X, bị xé thành dải mảnh spaghettification.',
+      'Hai hành tinh lao sát hố đen. Phía gần bị kéo mạnh hơn phía xa, và chúng rách ra.',
     defaultG: 1.0,
     defaultSoftening: 0.2,
     defaultCollisions: true,
     defaultTrails: true,
     defaultRelativity: true,
     defaultTidalDisruption: true,
-    recommendedSpeed: 0.85,
+    recommendedSpeed: 1.0,
     recommendedCamera: {
       position: { x: 6, y: 24, z: 42 },
       target: { x: 0, y: 0, z: 0 }
@@ -663,7 +687,7 @@ export const CELESTIA_PRESETS: CelestialPreset[] = [
         {
           // Hành tinh băng bay lướt sát cận điểm r_p ~ 8.0 (ngay ngoài ISCO ~7.35, trong d_Roche ~10.4) -> kéo dải spaghettification ngoạn mục!
           id: 'cryo-victim',
-          name: 'Cryo-7 (Sắp TDE)',
+          name: 'Cryo',
           mass: 1.5,
           radius: 1.05,
           color: '#38bdf8',
@@ -673,7 +697,7 @@ export const CELESTIA_PRESETS: CelestialPreset[] = [
         {
           // Hành tinh dung nham thứ 2 lao vào cận điểm r_p ~ 8.4 (< d_Roche ~ 10.0) tạo đợt xé thủy triều thứ 2
           id: 'pyro-victim',
-          name: 'Pyro-4 (TDE)',
+          name: 'Pyro',
           mass: 2.2,
           radius: 1.15,
           color: '#f43f5e',
@@ -683,7 +707,7 @@ export const CELESTIA_PRESETS: CelestialPreset[] = [
         {
           // Hành tinh vòng ngoài an toàn quan sát tiến động hoa thị GR 1PN
           id: 's2-star',
-          name: 'Sao S2 (GR)',
+          name: 'S2',
           mass: 16,
           radius: 1.35,
           color: '#93c5fd',
@@ -705,10 +729,10 @@ export const CELESTIA_PRESETS: CelestialPreset[] = [
   },
   {
     id: 'binary-black-hole-merger',
-    name: 'Sáp Nhập Hố Đen Đôi (LIGO)',
-    tag: '2.5PN • Sóng GW',
+    name: 'Hai hố đen nhập làm một',
+    tag: '4 vật',
     description:
-      'Hai Hố đen xoắn ốc lao vào nhau do phát bức xạ sóng hấp dẫn 2.5PN, tạo tín hiệu chirp LIGO và gợn sóng không-thời gian 3D.',
+      'Hai hố đen xoáy lại gần nhau, mỗi vòng một nhanh, rồi nhập làm một. Trạm LIGO nghe được tiếng này lần đầu vào năm 2015.',
     defaultG: 1.0,
     defaultSoftening: 0.22,
     defaultCollisions: true,
@@ -726,8 +750,9 @@ export const CELESTIA_PRESETS: CelestialPreset[] = [
       const m1 = 420;
       const m2 = 340;
       const mTot = m1 + m2;
-      const sep = 16.5;
-      const vRel = circularSpeed(G, m1, sep, m2, 0.22) * 1.04;
+      // Đủ xa để xoắn 4 đến 5 vòng trong khoảng nửa phút, vòng sau nhanh hơn vòng trước.
+      const sep = 20.5;
+      const vRel = circularSpeed(G, m1, sep, m2, 0.22) * 1.1;
       const f1 = m2 / mTot;
       const f2 = m1 / mTot;
 
@@ -755,39 +780,40 @@ export const CELESTIA_PRESETS: CelestialPreset[] = [
         {
           id: 'ligo-vela',
           name: 'Vela (Quan sát)',
-          mass: 12,
+          mass: 1.2,
           radius: 1.25,
           color: '#fde047',
           isStar: true,
-          position: { x: 0, y: 2.4, z: 38 },
-          velocity: { x: -circularSpeed(G, mTot, 38, 12, 0.22), y: -0.06, z: 0 }
+          position: { x: 0, y: 2.4, z: 58 },
+          velocity: { x: -circularSpeed(G, mTot, 58, 1.2, 0.22) * 1.03, y: -0.06, z: 0 }
         },
         {
           id: 'ligo-beacon',
           name: 'LIGO-Probe',
-          mass: 1.8,
+          mass: 0.4,
           radius: 0.9,
           color: '#a855f7',
-          position: { x: -50, y: -1.8, z: -12 },
-          velocity: { x: 0.9, y: 0.08, z: -circularSpeed(G, mTot, 51.4, 1.8, 0.22) * 0.98 }
+          position: { x: -72, y: -1.8, z: -12 },
+          velocity: { x: 0.5, y: 0.08, z: -circularSpeed(G, mTot, 73, 0.4, 0.22) * 1.03 }
         }
       ]);
     }
   },
   {
     id: 'galaxy-collision',
-    name: 'Va Chạm 2 Thiên Hà',
-    tag: '1.600 sao • BH',
+    name: 'Hai thiên hà gặp nhau',
+    tag: '1.600 ngôi sao',
     description:
-      'Hai thiên hà xoắn ốc (1.600 sao + 2 hố đen tâm) tương tác thủy triều bằng Barnes-Hut Octree trong Web Worker.',
+      'Một nghìn sáu trăm ngôi sao lướt qua nhau. Gần như không ngôi nào chạm ngôi nào, nhưng cả hai thiên hà đều bị kéo biến dạng.',
     defaultG: 1.0,
     defaultSoftening: 0.95,
     defaultCollisions: false,
     defaultTrails: false,
-    recommendedSpeed: 1.2,
+    recommendedSpeed: 1.0,
     recommendedCamera: {
-      position: { x: 0, y: 88, z: 142 },
-      target: { x: 0, y: 0, z: 0 }
+      position: { x: 0, y: 96, z: 112 },
+      target: { x: 0, y: 0, z: 0 },
+      portraitDistance: 1.75
     },
     bodies: () => {
       const G = 1.0;
@@ -799,7 +825,7 @@ export const CELESTIA_PRESETS: CelestialPreset[] = [
         coreName: 'Sagittarius A*',
         starCount: 899,
         coreMass: 520,
-        coreRadius: 2.5,
+        coreRadius: 0.95,
         diskRadius: 34,
         center: { x: -38, y: 4, z: -14 },
         bulkVelocity: { x: 1.25, y: -0.08, z: 0.52 },
@@ -807,7 +833,7 @@ export const CELESTIA_PRESETS: CelestialPreset[] = [
         tiltZ: 0.16,
         spinDirection: 1,
         bulgePalette: ['#fef08a', '#fde68a', '#fed7aa', '#fffbeb'],
-        armPalette: ['#38bdf8', '#60a5fa', '#818cf8', '#bae6fd', '#7dd3fc'],
+        armPalette: ['#9cc4ff', '#b7d3ff', '#cfe0ff', '#e6efff', '#ffd9c2'],
         rand,
         G,
         softening
@@ -818,15 +844,15 @@ export const CELESTIA_PRESETS: CelestialPreset[] = [
         coreName: 'Andromeda M31*',
         starCount: 699,
         coreMass: 420,
-        coreRadius: 2.25,
+        coreRadius: 0.85,
         diskRadius: 28,
         center: { x: 40, y: -5, z: 16 },
         bulkVelocity: { x: -1.45, y: 0.1, z: -0.62 },
         tiltX: -0.56,
         tiltZ: 0.34,
         spinDirection: -1,
-        bulgePalette: ['#fed7aa', '#fde047', '#fbcfe8', '#fef3c7'],
-        armPalette: ['#f472b6', '#c084fc', '#fb7185', '#a78bfa', '#67e8f9'],
+        bulgePalette: ['#ffcf9a', '#ffbf85', '#ffe0b8', '#fff0d9'],
+        armPalette: ['#ffb98f', '#ffc9a6', '#f2a98f', '#ffe1cf', '#c9d6f5'],
         rand,
         G,
         softening

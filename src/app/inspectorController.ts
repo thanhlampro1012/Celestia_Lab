@@ -72,6 +72,7 @@ export class InspectorController {
 
   private selectedBodyId: string | null = null;
   private isDraggingSlider = false;
+  private kindLabel = '';
   private hohmannPreviewActive = false;
   private currentHohmannPlan: HohmannTransferPlan | null = null;
   private pendingBodyPatch: { id: string; patch: BodyPatch } | null = null;
@@ -175,9 +176,10 @@ export class InspectorController {
       : body.isStar
         ? t('side.kindStar', locale)
         : t('side.kindPlanet', locale);
-    this.dom.inspTitleEl.textContent = `${body.name} (${kindLabel})`;
+    this.dom.inspTitleEl.textContent = body.name;
+    this.kindLabel = kindLabel;
     const distOrigin = Math.hypot(body.position.x, body.position.y, body.position.z);
-    this.dom.inspLiveMetaEl.textContent = `v = ${body.speed.toFixed(2)} • |r| = ${distOrigin.toFixed(1)}`;
+    this.showLive(body.speed, distOrigin);
     const isFollowing = this.cb.isFollowingId(body.id);
     this.dom.inspFollowBtn.classList.toggle('active', isFollowing);
     this.dom.inspFollowBtn.setAttribute('aria-pressed', String(isFollowing));
@@ -213,12 +215,17 @@ export class InspectorController {
     }
   }
 
+  private showLive(speed: number, dist: number): void {
+    const live = t('insp.live', this.cb.getLocale(), { v: speed.toFixed(1), r: dist.toFixed(1) });
+    this.dom.inspLiveMetaEl.textContent = `${this.kindLabel}. ${live}.`;
+  }
+
   public updateLiveTick(): void {
     if (!this.selectedBodyId) return;
     const b = this.engine.getBodyById(this.selectedBodyId);
     if (b) {
       const distOrigin = Math.hypot(b.position.x, b.position.y, b.position.z);
-      this.dom.inspLiveMetaEl.textContent = `v = ${b.speed.toFixed(2)} • |r| = ${distOrigin.toFixed(1)}`;
+      this.showLive(b.speed, distOrigin);
       this.updateKeplerianAnd3D();
     } else {
       this.selectBody(null);
@@ -261,10 +268,10 @@ export class InspectorController {
     this.dom.inspKeplerPrimary.textContent = t('insp.around', locale, { name: elem.primaryName });
 
     const typeLabelMap = {
-      circular: locale === 'en' ? 'Circular' : 'Tròn',
-      elliptic: 'Elliptic',
-      parabolic: 'Parabolic',
-      hyperbolic: 'Hyperbolic'
+      circular: t('insp.circularType', locale),
+      elliptic: t('insp.ellipticType', locale),
+      parabolic: t('insp.parabolicType', locale),
+      hyperbolic: t('insp.hyperbolicType', locale)
     } as const;
     this.dom.inspKeplerType.textContent = typeLabelMap[elem.orbitType];
     this.dom.inspKeplerType.classList.toggle(
@@ -276,18 +283,16 @@ export class InspectorController {
       ? elem.semiMajorAxis.toFixed(2)
       : '∞';
     this.dom.inspKE.textContent = elem.eccentricity.toFixed(3);
-    this.dom.inspKI.textContent = `${elem.inclinationDeg.toFixed(1)}°${elem.isRetrograde ? ' (R)' : ''}`;
+    this.dom.inspKI.textContent = `${elem.inclinationDeg.toFixed(1)}°`;
     this.dom.inspKT.textContent =
       elem.orbitalPeriod !== null
-        ? `${elem.orbitalPeriod.toFixed(1)}t`
-        : locale === 'en'
-          ? 'Escape'
-          : 'Thoát';
+        ? elem.orbitalPeriod.toFixed(1)
+        : t('insp.escape', locale);
     this.dom.inspKAp.textContent =
       elem.apoapsisDist !== null
-        ? `${elem.periapsisDist.toFixed(1)} / ${elem.apoapsisDist.toFixed(1)}`
-        : `${elem.periapsisDist.toFixed(1)} / ∞`;
-    this.dom.inspKHill.textContent = elem.hillRadius !== null ? elem.hillRadius.toFixed(2) : '—';
+        ? `${elem.periapsisDist.toFixed(1)}, ${elem.apoapsisDist.toFixed(1)}`
+        : `${elem.periapsisDist.toFixed(1)}, ∞`;
+    this.dom.inspKHill.textContent = elem.hillRadius !== null ? elem.hillRadius.toFixed(2) : '0';
     this.updateHohmannPlanAndPreview();
   }
 
@@ -400,28 +405,26 @@ export class InspectorController {
     }
 
     this.currentHohmannPlan = plan;
-    const en = this.cb.getLocale() === 'en';
     if (!plan) {
       this.dom.inspHohmannSummary.textContent = t('insp.hohmannNeedTarget', this.cb.getLocale());
       this.scene.setManeuverPreview(null);
       return;
     }
 
-    const sign1 = plan.deltaV1 >= 0 ? '+' : '';
-    const sign2 = plan.deltaV2 >= 0 ? '+' : '';
-    const phaseTxt =
-      plan.phaseErrorDeg !== null
-        ? en
-          ? ` • Phase err ${plan.phaseErrorDeg >= 0 ? '+' : ''}${plan.phaseErrorDeg.toFixed(0)}°`
-          : ` • Pha lệch ${plan.phaseErrorDeg >= 0 ? '+' : ''}${plan.phaseErrorDeg.toFixed(0)}°`
-        : '';
-    const modeHint =
-      plan.recommendedMode === 'bi-elliptic'
-        ? en
-          ? ' (Bi-Elliptic better!)'
-          : ' (Gợi ý Bi-Elliptic!)'
-        : '';
-    this.dom.inspHohmannSummary.textContent = `Δv₁=${sign1}${plan.deltaV1.toFixed(2)} | Δv₂=${sign2}${plan.deltaV2.toFixed(2)} | T=${plan.transferTime.toFixed(1)}t${phaseTxt}${modeHint}`;
+    const locale = this.cb.getLocale();
+    const signed = (x: number): string => `${x >= 0 ? '+' : ''}${x.toFixed(2)}`;
+    const parts = [
+      t('insp.hohmannPlan', locale, {
+        a: signed(plan.deltaV1),
+        b: signed(plan.deltaV2),
+        t: plan.transferTime.toFixed(1)
+      })
+    ];
+    if (plan.phaseErrorDeg !== null && Math.abs(plan.phaseErrorDeg) >= 1) {
+      parts.push(t('insp.hohmannPhase', locale, { deg: Math.abs(plan.phaseErrorDeg).toFixed(0) }));
+    }
+    if (plan.recommendedMode === 'bi-elliptic') parts.push(t('insp.hohmannBi', locale));
+    this.dom.inspHohmannSummary.textContent = parts.join(' ');
 
     if (this.hohmannPreviewActive) {
       const pred = predictManeuverTrajectory(

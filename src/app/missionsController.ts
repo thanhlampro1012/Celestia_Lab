@@ -25,7 +25,6 @@ export interface MissionsControllerDom {
   missionTabsEl: HTMLElement;
   missionTabPanelEl: HTMLElement;
   missionActiveTitle: HTMLElement;
-  missionActiveBadge: HTMLElement;
   missionActiveMedal: HTMLElement;
   missionActiveGoal: HTMLElement;
   missionBarWrap: HTMLElement;
@@ -98,7 +97,7 @@ export class MissionsController {
       btn.setAttribute('aria-controls', 'mission-tabpanel');
       btn.setAttribute(
         'aria-label',
-        locale === 'en' ? `Mission ${idx + 1}: ${loc.title}` : `Nhiệm vụ ${idx + 1}: ${loc.title}`
+        t('mission.tabAria', locale, { n: idx + 1, title: loc.title })
       );
       btn.className = 'mission-tab-btn';
       btn.addEventListener('click', () => {
@@ -162,7 +161,7 @@ export class MissionsController {
       const loc = getMissionLocalized(LAB_MISSIONS[idx], locale);
       btn.setAttribute(
         'aria-label',
-        locale === 'en' ? `Mission ${idx + 1}: ${loc.title}` : `Nhiệm vụ ${idx + 1}: ${loc.title}`
+        t('mission.tabAria', locale, { n: idx + 1, title: loc.title })
       );
     });
     this.renderActivePanel();
@@ -188,12 +187,11 @@ export class MissionsController {
       btn.classList.toggle('done', done);
       btn.setAttribute('aria-selected', String(isAct));
       btn.tabIndex = isAct ? 0 : -1;
-      btn.textContent = done ? `✓ #${idx + 1}` : `#${idx + 1}`;
+      btn.textContent = String(idx + 1);
     });
 
     this.dom.missionTabPanelEl.setAttribute('aria-labelledby', `mission-tab-${this.activeIdx}`);
-    this.dom.missionActiveTitle.textContent = `${isDone ? '✓ ' : ''}${loc.title}`;
-    this.dom.missionActiveBadge.textContent = loc.badge;
+    this.dom.missionActiveTitle.textContent = loc.title;
     if (isDone && medal) {
       const medalLabels: Record<MissionMedal, string> = {
         gold: t('mission.medalGold', locale),
@@ -201,12 +199,12 @@ export class MissionsController {
         bronze: t('mission.medalBronze', locale)
       };
       this.dom.missionActiveMedal.textContent = medalLabels[medal];
-      this.dom.missionActiveMedal.className = `medal-badge ${medal}`;
+      this.dom.missionActiveMedal.className = `medal ${medal}`;
     } else {
-      this.dom.missionActiveMedal.className = 'medal-badge hidden';
+      this.dom.missionActiveMedal.className = 'medal hidden';
     }
     this.dom.missionActiveGoal.textContent = loc.goal;
-    this.dom.missionActiveHint.textContent = `${locale === 'en' ? 'Hint' : 'Gợi ý'}: ${loc.hint}`;
+    this.dom.missionActiveHint.textContent = t('mission.hint', locale, { text: loc.hint });
 
     const pct = isDone ? 100 : Math.round((liveProgress?.progress ?? 0) * 100);
     this.dom.missionBarFill.style.width = `${pct}%`;
@@ -216,7 +214,7 @@ export class MissionsController {
         ? liveProgress.statusText
         : t('mission.badgeDone', locale)
       : liveProgress?.statusText ??
-        (locale === 'en' ? 'Tracking live physics telemetry...' : 'Đang theo dõi số liệu vật lý...');
+        t('mission.waiting', locale);
     this.dom.missionActiveStatus.classList.toggle('done', isDone);
     this.updateBadgeCount();
   }
@@ -234,7 +232,7 @@ export class MissionsController {
       if (this.cb.isMobileViewport() && this.cb.isSidebarOpen()) {
         this.cb.collapseSidebar();
       }
-      if (this.cb.hasSelectedBody() && (this.cb.isMobileViewport() || window.innerHeight <= 880)) {
+      if (this.cb.hasSelectedBody()) {
         this.cb.clearSelectedBody();
       }
       this.cb.requestEvaluate();

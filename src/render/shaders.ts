@@ -221,13 +221,13 @@ export function createStarPlasmaMaterial(baseColor: THREE.Color, seed = 0): THRE
         float gran = fbm3(p * 3.8 + warp * 1.12 + vec3(0.0, t * 0.35, 0.0));
         float fine = snoise(p * 9.2 - warp * 0.75 + vec3(t * 0.65));
 
-        float plasma = clamp(gran * 0.65 + fine * 0.22 + 0.52, 0.0, 1.0);
-        float sunspot = smoothstep(0.16, 0.38, plasma);
-        float flare = smoothstep(0.68, 0.96, plasma);
+        float plasma = clamp(gran * 0.6 + fine * 0.09 + 0.5, 0.0, 1.0);
+        float sunspot = smoothstep(0.02, 0.4, plasma);
+        float flare = smoothstep(0.7, 1.1, plasma);
 
-        vec3 darkSpot = uBaseColor * vec3(0.28, 0.12, 0.07);
+        vec3 darkSpot = uBaseColor * vec3(0.72, 0.42, 0.26);
         vec3 midPlasma = uBaseColor * 1.18;
-        vec3 hotCore = mix(uBaseColor * 1.48, vec3(1.65, 1.58, 1.38), 0.68);
+        vec3 hotCore = mix(uBaseColor * 1.48, vec3(1.65, 1.58, 1.38), 0.42);
 
         vec3 col = mix(darkSpot, midPlasma, sunspot);
         col = mix(col, hotCore, flare);
@@ -528,9 +528,14 @@ export function createAccretionDiskMaterial(
     vertexShader: /* glsl */ `
       varying vec3 vLocalPos;
       varying vec3 vWorldPos;
+      varying vec3 vAxisX;
+      varying vec3 vAxisY;
 
       void main() {
         vLocalPos = position;
+        // Fragment shader không có modelMatrix, nên gửi sẵn hai trục của mặt đĩa sang
+        vAxisX = modelMatrix[0].xyz;
+        vAxisY = modelMatrix[1].xyz;
         vec4 worldPos = modelMatrix * vec4(position, 1.0);
         vWorldPos = worldPos.xyz;
         gl_Position = projectionMatrix * viewMatrix * worldPos;
@@ -544,6 +549,8 @@ export function createAccretionDiskMaterial(
 
       varying vec3 vLocalPos;
       varying vec3 vWorldPos;
+      varying vec3 vAxisX;
+      varying vec3 vAxisY;
 
       ${GLSL_SIMPLEX_NOISE_3D}
 
@@ -577,8 +584,7 @@ export function createAccretionDiskMaterial(
         float density = clamp(0.45 + streak1 * 0.50 + streak2 * 0.18 + rings * 0.20, 0.06, 1.28);
 
         // Relativistic Doppler Beaming đồng nhất: tiếp tuyến theo chiều quay (+angle) lao về camera sẽ sáng & xanh-trắng
-        vec3 localTangent = normalize(vec3(-vLocalPos.y, vLocalPos.x, 0.0));
-        vec3 worldTangent = normalize(mat3(modelMatrix) * localTangent);
+        vec3 worldTangent = normalize(-vLocalPos.y * vAxisX + vLocalPos.x * vAxisY);
         vec3 toCamera = normalize(cameraPosition - vWorldPos);
         float doppler = dot(worldTangent, toCamera);
         float beaming = mix(0.55, 1.55, doppler * 0.5 + 0.5);
@@ -765,7 +771,7 @@ export function createGalaxyPointsMaterial(pixelRatio: number): THREE.ShaderMate
         vColor = pow(max(aColor, vec3(1e-4)), vec3(2.2));
         vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
         float dist = max(-mvPosition.z, 1.0);
-        gl_PointSize = clamp(aSize * uPixelRatio * (340.0 / dist), 2.0 * uPixelRatio, 28.0 * uPixelRatio);
+        gl_PointSize = clamp(aSize * uPixelRatio * (560.0 / dist), 2.2 * uPixelRatio, 24.0 * uPixelRatio) * 4.0;
         gl_Position = projectionMatrix * mvPosition;
       }
     `,
@@ -777,10 +783,12 @@ export function createGalaxyPointsMaterial(pixelRatio: number): THREE.ShaderMate
         float d2 = dot(uv, uv);
         if (d2 > 0.25) discard;
 
-        float core = exp(-d2 * 40.0);
-        float halo = exp(-d2 * 9.0);
+        // Điểm vẽ rộng gấp 4: giữa là ngôi sao, quanh nó là chút khí rất mờ. Chồng 1.600 lớp lên thành thân thiên hà.
+        float core = exp(-d2 * 640.0);
+        float halo = exp(-d2 * 150.0);
+        float haze = exp(-d2 * 16.0) - 0.018;
 
-        vec3 col = vColor * halo * 0.72 + vec3(0.95, 0.92, 0.88) * core * 0.58;
+        vec3 col = vColor * halo * 0.95 + (vColor * 0.5 + vec3(0.5)) * core * 0.9 + vColor * max(haze, 0.0) * 0.026;
         gl_FragColor = vec4(col, 1.0);
       }
     `,
@@ -906,24 +914,25 @@ export function createGravityWellMaterial(): THREE.ShaderMaterial {
         vec2 majorGrid = abs(fract(majorCoord - 0.5) - 0.5) / max(fwidth(majorCoord), vec2(0.001));
         float majorLine = 1.0 - min(min(majorGrid.x, majorGrid.y), 1.0);
 
-        float gridMask = clamp(line * 0.52 + majorLine * 0.82, 0.0, 1.0);
+        // Chỗ phẳng gần như không thấy lưới, càng trũng càng rõ.
+        float gridMask = clamp(line * 0.75 + majorLine * 0.25, 0.0, 1.0) * (0.24 + 0.9 * smoothstep(0.12, 0.7, vDepth));
         float gwEnergy = abs(vGwRipple);
         if (gridMask < 0.02 && vDepth < 0.08 && gwEnergy < 0.06) discard;
 
         // Màu trong không gian Linear-sRGB sạch sẽ không bị Bloom nhòe
-        vec3 flatCol = vec3(0.04, 0.09, 0.22);
-        vec3 midCol = vec3(0.06, 0.45, 0.78);
-        vec3 deepCol = vec3(0.82, 0.28, 0.06);
+        vec3 flatCol = vec3(0.075, 0.078, 0.09);
+        vec3 midCol = vec3(0.13, 0.136, 0.156);
+        vec3 deepCol = vec3(0.38, 0.30, 0.22);
 
         vec3 heat = mix(flatCol, midCol, smoothstep(0.05, 0.48, vDepth));
         heat = mix(heat, deepCol, smoothstep(0.45, 0.92, vDepth));
 
-        // Ánh sáng cực quang cyan (+strain) / tím (-strain) thể hiện gợn sóng không-thời gian LIGO
-        vec3 gwCrestCol = vGwRipple >= 0.0 ? vec3(0.18, 0.88, 1.15) : vec3(0.62, 0.26, 1.10);
+        // Đỉnh sóng sáng hơn, đáy sóng tối hơn
+        vec3 gwCrestCol = vGwRipple >= 0.0 ? vec3(0.72, 0.78, 1.05) : vec3(0.42, 0.40, 0.72);
         float gwGlow = smoothstep(0.05, 0.85, gwEnergy);
 
-        float fillGlow = vDepth * 0.16 + gwGlow * 0.22;
-        vec3 col = heat * (gridMask * 0.92 + vDepth * 0.16) + gwCrestCol * gwGlow * (0.45 + gridMask * 0.85);
+        float fillGlow = gwGlow * 0.16;
+        vec3 col = heat * gridMask + gwCrestCol * gwGlow * (0.16 + line * 0.7);
         float alpha = clamp((gridMask * uGridOpacity + fillGlow) * radialFade, 0.0, 0.9);
 
         gl_FragColor = vec4(col, alpha);
@@ -1063,15 +1072,13 @@ export function createNebulaBackdropMaterial(): THREE.ShaderMaterial {
         float n2 = fbm2(d * 5.0 - vec3(2.1, 0.7, uTime * 0.002));
         float nebula = clamp(n1 * 0.55 + n2 * 0.3 + 0.36, 0.0, 1.0);
 
-        // Hằng số màu đã hiệu chuẩn Linear-sRGB (sau OutputPass sẽ cho nền vũ trụ sâu thẳm đúng #040712)
-        vec3 voidSpace = vec3(0.0012, 0.0022, 0.0062);
-        vec3 indigoCloud = vec3(0.0048, 0.0105, 0.0270);
-        vec3 tealDust = vec3(0.0036, 0.0190, 0.0320);
-        vec3 warmCore = vec3(0.0260, 0.0095, 0.0145);
-
-        vec3 col = mix(voidSpace, indigoCloud, smoothstep(0.25, 0.85, nebula) * (0.42 + 0.58 * galacticPlane));
-        col += tealDust * smoothstep(0.42, 0.92, n2 * 0.5 + 0.5) * galacticPlane * 0.52;
-        col += warmCore * smoothstep(0.55, 0.95, n1 * 0.5 + 0.5) * galacticPlane * 0.40;
+        // Hằng số màu đã hiệu chuẩn Linear-sRGB (OutputPass sẽ làm sáng lên)
+        // Nền gần đen, dải Ngân Hà xám ấm với những vệt bụi tối cắt ngang.
+        vec3 voidSpace = vec3(0.0009, 0.0009, 0.0013);
+        vec3 band = vec3(0.0135, 0.0118, 0.0112);
+        float dust = smoothstep(0.38, 0.62, n2 * 0.5 + 0.5);
+        vec3 col = voidSpace + band * galacticPlane * (0.35 + 0.65 * nebula) * (0.35 + 0.65 * dust);
+        col += vec3(0.0100, 0.0060, 0.0036) * smoothstep(0.5, 0.95, n1 * 0.5 + 0.5) * galacticPlane;
 
         gl_FragColor = vec4(col, 1.0);
       }
@@ -1200,16 +1207,17 @@ export function createShockwaveShellMaterial(): THREE.ShaderMaterial {
       ${GLSL_SIMPLEX_NOISE_3D}
 
       void main() {
-        float fade = pow(max(1.0 - uProgress, 1e-4), 1.65);
+        float fade = pow(max(1.0 - uProgress, 1e-4), 2.0);
         if (fade <= 0.005) discard;
 
         vec3 N = normalize(vWorldNormal);
         vec3 V = normalize(cameraPosition - vWorldPos);
-        float rim = pow(max(1.0 - abs(dot(N, V)), 1e-4), 2.2);
+        // Chỉ thấy mép: nhìn như một vòng sáng mỏng nở ra, không phải quả bóng
+        float rim = pow(max(1.0 - abs(dot(N, V)), 1e-4), 7.0);
 
-        float turb = fbm2(vLocalDir * 4.2 + vec3(uTime * 1.4)) * 0.5 + 0.5;
-        vec3 flashCol = mix(vec3(1.8, 1.65, 1.35), uColor * 1.4, smoothstep(0.0, 0.35, uProgress));
-        vec3 col = flashCol * (0.28 + 1.25 * rim) * (0.65 + 0.55 * turb) * fade;
+        float turb = fbm2(vLocalDir * 2.6 + vec3(uTime * 0.6)) * 0.5 + 0.5;
+        vec3 flashCol = mix(vec3(1.25, 1.18, 1.05), uColor, smoothstep(0.0, 0.5, uProgress));
+        vec3 col = flashCol * rim * 0.42 * (0.6 + 0.6 * turb) * fade;
 
         gl_FragColor = vec4(col, 1.0);
       }
@@ -1337,8 +1345,7 @@ export function createCoronalLoopMaterial(): THREE.ShaderMaterial {
         float alpha = archFade * coreCross * flow * flare;
         if (alpha < 0.02) discard;
 
-        vec3 hot = mix(vColor * 1.25, vec3(1.65, 1.52, 1.25), archFade * 0.45);
-        gl_FragColor = vec4(hot * alpha * 0.58, 1.0);
+        gl_FragColor = vec4(vColor * vec3(1.2, 0.72, 0.5) * alpha * alpha * 0.55, 1.0);
       }
     `,
     transparent: true,
@@ -1470,13 +1477,46 @@ export function createAsteroidRingMaterial(): THREE.ShaderMaterial {
         float ndotl = max(dot(N, L), 0.0);
         float atten = 1.0 / (1.0 + 0.00018 * dist * dist);
 
-        // Đá silicat xám ấm pha băng lam lấp lánh
-        vec3 rockCol = mix(vec3(0.38, 0.34, 0.30), vec3(0.55, 0.72, 0.92), vColorMix);
-        vec3 lit = rockCol * (vec3(0.08, 0.10, 0.15) + uStarColor * ndotl * 1.15 * atten);
+        // Đá xám ấm, có hòn sáng hòn tối
+        vec3 rockCol = mix(vec3(0.30, 0.26, 0.23), vec3(0.52, 0.49, 0.46), vColorMix);
+        vec3 lit = rockCol * (vec3(0.07) + mix(vec3(1.0), uStarColor, 0.35) * ndotl * 0.95 * atten);
         gl_FragColor = vec4(lit, uOpacity);
       }
     `,
     transparent: false,
     depthWrite: true
+  });
+}
+
+/** Sao nền: cỡ tính theo điểm ảnh, giữa sáng rìa mờ. */
+export function createStarfieldMaterial(pixelRatio = 1): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    uniforms: { uPixelRatio: { value: pixelRatio } },
+    vertexShader: /* glsl */ `
+      attribute vec3 color;
+      attribute float aSize;
+      uniform float uPixelRatio;
+      varying vec3 vColor;
+
+      void main() {
+        vColor = color;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        gl_PointSize = aSize * 1.5 * uPixelRatio;
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      varying vec3 vColor;
+
+      void main() {
+        float r = length(gl_PointCoord - 0.5) * 2.0;
+        float a = exp(-r * r * 4.0) - 0.018;
+        if (a <= 0.0) discard;
+        gl_FragColor = vec4(vColor * a, 1.0);
+      }
+    `,
+    transparent: true,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    fog: false
   });
 }

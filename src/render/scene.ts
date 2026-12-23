@@ -30,6 +30,7 @@ import {
   createGalaxyPointsMaterial,
   createNebulaBackdropMaterial,
   createShockwaveShellMaterial,
+  createStarfieldMaterial,
   createVolumetricDebrisMaterial,
   MAX_ECLIPSE_OCCLUDERS,
   MAX_SHADER_STARS
@@ -117,7 +118,7 @@ export class CelestiaScene {
   // Shared unit geometries (giảm mạnh bộ nhớ GPU & tránh cấp phát thừa)
   private readonly unitSphereHighGeo = new THREE.SphereGeometry(1, 44, 32);
   private readonly unitSphereMedGeo = new THREE.SphereGeometry(1, 32, 24);
-  private readonly shockwaveUnitGeo = new THREE.SphereGeometry(1, 28, 20);
+  private readonly shockwaveUnitGeo = new THREE.SphereGeometry(1, 72, 48);
   private readonly twinJetUnitGeo = createTwinPolarJetGeometry(0.28, 1.85, 1.08, 8.6, 24);
 
   // Quản lý tập trung các lớp hiển thị khoa học 3D & môi trường (Gravity Well, HZ, Octree, Vectors, L1-L5, Belt, Coronal Loops)
@@ -207,7 +208,7 @@ export class CelestiaScene {
     this.container = container;
     this.callbacks = callbacks;
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color('#040712');
+    this.scene.background = new THREE.Color('#030304');
 
     for (let i = 0; i < MAX_SHADER_STARS; i++) {
       this.starLightPositions.push(new THREE.Vector3());
@@ -227,6 +228,7 @@ export class CelestiaScene {
 
     this.camera = new THREE.PerspectiveCamera(52, width / height, 0.1, 2600);
     this.camera.position.set(0, 38, 62);
+    this.applyViewLift();
 
     this.renderer = new THREE.WebGLRenderer({
       antialias: true,
@@ -490,45 +492,57 @@ export class CelestiaScene {
     }
   }
 
+  /**
+   * Trời sao: phần lớn rất mờ, chỉ vài chục ngôi thật sáng, và dày lên dọc theo dải Ngân Hà.
+   * Vị trí cố định theo hạt giống nên mỗi lần mở vẫn là đúng bầu trời ấy.
+   */
   private setupStarfield(): void {
-    const count = 2800;
+    const count = 9000;
     const positions = new Float32Array(count * 3);
     const colors = new Float32Array(count * 3);
-    const palette = [
-      new THREE.Color('#ffffff'),
-      new THREE.Color('#bae6fd'),
-      new THREE.Color('#fde68a'),
-      new THREE.Color('#ddd6fe')
-    ];
-
+    const sizes = new Float32Array(count);
+    let seed = 20151;
+    const rand = (): number => {
+      seed = (seed + 0x6d2b79f5) >>> 0;
+      let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+    const tints = ['#ffffff', '#fff4e4', '#ffe2c0', '#ffcfa3', '#dfe8ff', '#c4d5ff'].map(
+      (h) => new THREE.Color(h)
+    );
+    // Trục của dải Ngân Hà, khớp với createNebulaBackdropMaterial
+    const pole = new THREE.Vector3(0.34, 0.88, 0).normalize();
+    const e1 = new THREE.Vector3(0, 0, 1);
+    const e2 = new THREE.Vector3().crossVectors(pole, e1);
+    const v = new THREE.Vector3();
     for (let i = 0; i < count; i++) {
-      const r = 320 + Math.random() * 880;
-      const theta = Math.random() * Math.PI * 2;
-      const phi = Math.acos(2 * Math.random() - 1);
-      positions[i * 3] = r * Math.sin(phi) * Math.cos(theta);
-      positions[i * 3 + 1] = r * Math.cos(phi);
-      positions[i * 3 + 2] = r * Math.sin(phi) * Math.sin(theta);
-
-      const c = palette[i % palette.length];
-      colors[i * 3] = c.r;
-      colors[i * 3 + 1] = c.g;
-      colors[i * 3 + 2] = c.b;
+      if (i % 5 < 2) {
+        const a = rand() * Math.PI * 2;
+        const h = (rand() + rand() + rand() - 1.5) * 0.36;
+        v.copy(e1).multiplyScalar(Math.cos(a)).addScaledVector(e2, Math.sin(a)).addScaledVector(pole, h);
+      } else {
+        const z = rand() * 2 - 1;
+        const a = rand() * Math.PI * 2;
+        const q = Math.sqrt(1 - z * z);
+        v.set(q * Math.cos(a), z, q * Math.sin(a));
+      }
+      v.normalize().multiplyScalar(1100);
+      positions.set([v.x, v.y, v.z], i * 3);
+      const bright = Math.pow(rand(), 22);
+      const c = tints[Math.floor(rand() * tints.length)];
+      const k = 0.07 + 0.2 * Math.pow(rand(), 2) + bright * 1.2;
+      colors.set([c.r * k, c.g * k, c.b * k], i * 3);
+      sizes[i] = 1.4 + rand() * 0.5 + bright * 3.2;
     }
 
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
     geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-    const material = new THREE.PointsMaterial({
-      size: 1.65,
-      map: this.glowTexture,
-      vertexColors: true,
-      transparent: true,
-      opacity: 0.85,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-      fog: false
-    });
+    geometry.setAttribute('aSize', new THREE.BufferAttribute(sizes, 1));
+    const material = createStarfieldMaterial(this.renderer.getPixelRatio());
     this.starfieldPoints = new THREE.Points(geometry, material);
+    this.starfieldPoints.frustumCulled = false;
     this.scene.add(this.starfieldPoints);
   }
 
@@ -636,7 +650,7 @@ export class CelestiaScene {
     this.lastViewportH = height;
 
     this.camera.aspect = width / height;
-    this.camera.updateProjectionMatrix();
+    this.applyViewLift();
     if (dprChanged) {
       this.lastPixelRatio = pixelRatio;
       this.renderer.setPixelRatio(pixelRatio);
@@ -657,6 +671,14 @@ export class CelestiaScene {
       Math.max(2, Math.floor(height * bloomScale))
     );
   };
+
+  /** Chữ nằm ở phần dưới màn hình, nên nâng tâm cảnh lên một đoạn cho khỏi bị che. */
+  private applyViewLift(): void {
+    const w = this.lastViewportW;
+    const h = this.lastViewportH;
+    const lift = w <= 820 && h > w ? 0.19 : h > 560 ? 0.055 : 0;
+    this.camera.setViewOffset(w, h, 0, h * lift, w, h);
+  }
 
   private pointerToOrbitalPlane(event: PointerEvent): THREE.Vector3 | null {
     const rect = this.renderer.domElement.getBoundingClientRect();
@@ -1161,6 +1183,28 @@ export class CelestiaScene {
     this.controls.update();
   }
 
+  /**
+   * Bay về đúng góc nhìn hiện tại từ một chỗ khác: gần hơn (scale < 1) hoặc xa hơn (scale > 1),
+   * lệch một góc quanh trục đứng. Người xem chạm vào là dừng ngay.
+   */
+  public glideIn(scale: number, angle: number, duration: number): void {
+    const endPos = this.camera.position.clone();
+    const target = this.controls.target.clone();
+    const off = endPos.clone().sub(target).multiplyScalar(scale);
+    off.applyAxisAngle(new THREE.Vector3(0, 1, 0), angle);
+    this.camera.position.copy(target).add(off);
+    this.controls.enableDamping = false;
+    this.controls.update();
+    this.cameraFly = {
+      startPos: this.camera.position.clone(),
+      endPos,
+      startTarget: target.clone(),
+      endTarget: target,
+      elapsed: 0,
+      duration
+    };
+  }
+
   public resetCamera(): void {
     this.setCameraView({ x: 0, y: 38, z: 62 }, { x: 0, y: 0, z: 0 });
   }
@@ -1223,7 +1267,7 @@ export class CelestiaScene {
       shockEndScale = 28.0;
       shockMaxLife = 1.85;
       shakeWeight = 1.45;
-      shockColorHex = '#fef08a';
+      shockColorHex = '#fff1cf';
     } else if (kind === 'collapse') {
       count = 200;
       maxSpeed = 14.0;
@@ -1232,7 +1276,7 @@ export class CelestiaScene {
       shockEndScale = 22.0;
       shockMaxLife = 1.5;
       shakeWeight = 1.05;
-      shockColorHex = '#a855f7';
+      shockColorHex = '#d9d6e6';
     } else if (kind === 'merger') {
       count = 280;
       maxSpeed = 19.0;
@@ -1241,7 +1285,7 @@ export class CelestiaScene {
       shockEndScale = 34.0;
       shockMaxLife = 2.1;
       shakeWeight = 1.55;
-      shockColorHex = '#38bdf8';
+      shockColorHex = '#e8e4da';
     } else if (kind === 'tidal') {
       count = 160;
       maxSpeed = 11.5;
@@ -1250,7 +1294,7 @@ export class CelestiaScene {
       shockEndScale = 14.0;
       shockMaxLife = 1.35;
       shakeWeight = 0.65;
-      shockColorHex = '#38bdf8';
+      shockColorHex = '#f0d9b8';
     }
 
     const baseCol = this.tmpColor.set(shockColorHex);
@@ -1531,7 +1575,7 @@ export class CelestiaScene {
         this.galaxyColBuffer[s3 + 1] = snapshot.colorsRgb[i3 + 1];
         this.galaxyColBuffer[s3 + 2] = snapshot.colorsRgb[i3 + 2];
 
-        this.galaxySizeBuffer[swarmPointCount] = Math.max(0.75, snapshot.radii[i] * 2.5);
+        this.galaxySizeBuffer[swarmPointCount] = Math.max(0.4, snapshot.radii[i] * 2.5);
         swarmPointCount++;
         trailOffset += trailLen * 3;
         continue;
@@ -1634,9 +1678,14 @@ export class CelestiaScene {
         const coords = vis.trailPositions;
         const cols = vis.trailColors;
         // Chuyển sRGB -> Linear nhanh (c*c) tránh Double Gamma trên trails
-        const cr = snapshot.colorsRgb[i3] * snapshot.colorsRgb[i3];
-        const cg = snapshot.colorsRgb[i3 + 1] * snapshot.colorsRgb[i3 + 1];
-        const cb = snapshot.colorsRgb[i3 + 2] * snapshot.colorsRgb[i3 + 2];
+        let cr = snapshot.colorsRgb[i3] * snapshot.colorsRgb[i3];
+        let cg = snapshot.colorsRgb[i3 + 1] * snapshot.colorsRgb[i3 + 1];
+        let cb = snapshot.colorsRgb[i3 + 2] * snapshot.colorsRgb[i3 + 2];
+        // Vệt bay chỉ gợi màu của vật, như vệt phấn, để không lấn át chính vật đó
+        const grey = (0.3 * cr + 0.5 * cg + 0.2 * cb) * 0.5 + 0.2;
+        cr = (cr * 0.4 + grey * 0.6) * 0.8;
+        cg = (cg * 0.4 + grey * 0.6) * 0.8;
+        cb = (cb * 0.4 + grey * 0.6) * 0.8;
         const denom = Math.max(drawCount - 1, 1);
 
         for (let k = 0; k < drawCount; k++) {

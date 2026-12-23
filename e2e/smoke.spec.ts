@@ -1,264 +1,223 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 
-test.describe('Celestia Lab v5.1 — E2E Smoke Tests', () => {
-  test('1. Desktop boot, WebGL canvas rendered & zero console/page errors', async ({ page }) => {
-    const pageErrors: string[] = [];
-    const consoleErrors: string[] = [];
-    page.on('pageerror', (err) => pageErrors.push(err.message));
-    page.on('console', (msg) => {
-      if (msg.type() === 'error') consoleErrors.push(msg.text());
+const VI_ACCENTS =
+  /[àáảãạăằắẳẵặâầấẩẫậèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵđĐ]/;
+
+let errors: string[] = [];
+
+test.beforeEach(async ({ page }) => {
+  errors = [];
+  page.on('pageerror', (err) => errors.push(err.message));
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') errors.push(msg.text());
+  });
+  await page.setViewportSize({ width: 1280, height: 800 });
+});
+
+test.afterEach(() => {
+  expect(errors).toEqual([]);
+});
+
+const noSideScroll = (page: Page): Promise<boolean> =>
+  page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1);
+
+async function openMenuItem(page: Page, id: string): Promise<void> {
+  await page.locator('#btn-more').click();
+  await page.locator(id).click();
+}
+
+async function openBoard(page: Page, pro = false): Promise<void> {
+  await page.locator('#btn-toggle-sidebar').click();
+  await expect(page.locator('#sidebar')).toBeVisible();
+  if (pro) await page.locator('#btn-mode-toggle').click();
+}
+
+test('mở lên là thấy cảnh, không tràn ngang', async ({ page }) => {
+  await page.goto('/?notour=1');
+  const canvas = page.locator('#viewport canvas');
+  await expect(canvas).toBeVisible({ timeout: 15_000 });
+  const box = await canvas.boundingBox();
+  expect(box!.width).toBeGreaterThan(200);
+  expect(box!.height).toBeGreaterThan(200);
+  await expect(page.locator('#scene-name')).toHaveText('Hệ mặt trời thu nhỏ');
+  await expect(page.locator('#say-line')).not.toBeEmpty();
+  expect(await noSideScroll(page)).toBe(true);
+});
+
+test('người mới được chỉ từng việc, làm xong thì lần sau không chỉ nữa', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/');
+  const say = page.locator('#say-line');
+  await expect(say).toContainText('Kéo', { timeout: 15_000 });
+  const first = await say.innerText();
+
+  await page.mouse.move(700, 250);
+  await page.mouse.down();
+  await page.mouse.move(860, 290, { steps: 6 });
+  await page.mouse.up();
+  await expect(say).not.toHaveText(first);
+  const second = await say.innerText();
+
+  await page.locator('#time-wheel').focus();
+  for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowLeft');
+  await expect(say).not.toHaveText(second);
+  for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowRight');
+
+  await page.locator('.orb[data-hr="rocky"]').click();
+  await page.mouse.move(820, 330);
+  await page.mouse.down();
+  await page.mouse.move(870, 300, { steps: 6 });
+  await page.mouse.up();
+
+  await expect
+    .poll(() => page.evaluate(() => localStorage.getItem('celestia_lab_tour_done_v1')))
+    .not.toBeNull();
+  await page.reload();
+  await expect(page.locator('#scene-name')).not.toBeEmpty();
+  await expect(say).not.toHaveText(first);
+});
+
+test('bánh xe thời gian: nhanh lên, đứng yên, quay ngược', async ({ page }) => {
+  await page.goto('/?notour=1');
+  const wheel = page.locator('#time-wheel');
+  const play = page.locator('#btn-play');
+  await expect(wheel).toHaveAttribute('aria-valuenow', '1');
+  await wheel.focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(wheel).toHaveAttribute('aria-valuenow', '2');
+  for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowLeft');
+  await expect(wheel).toHaveAttribute('aria-valuenow', '-0.5');
+  await page.keyboard.press('Space');
+  await expect(play).toHaveAttribute('data-playing', 'false');
+  await page.keyboard.press('Space');
+  await expect(play).toHaveAttribute('data-playing', 'true');
+});
+
+test('đổi cảnh từ danh sách, tên và lời dẫn đổi theo', async ({ page }) => {
+  await page.goto('/?notour=1');
+  await page.locator('#btn-programme').click();
+  await expect(page.locator('#preset-list button')).toHaveCount(9);
+  await page.locator('#preset-list button', { hasText: 'Hai hố đen nhập làm một' }).click();
+  await expect(page.locator('#scene-name')).toHaveText('Hai hố đen nhập làm một');
+  await expect(page.locator('#programme')).toBeHidden();
+});
+
+test('thả một vật vào cảnh, rồi lùi một bước', async ({ page }) => {
+  await page.goto('/?notour=1');
+  await openBoard(page);
+  const bodies = page.locator('#body-list .body-select-btn');
+  await expect(bodies.first()).toBeVisible({ timeout: 10_000 });
+  const before = await bodies.count();
+  await page.locator('#btn-close-sidebar').click();
+  await page.locator('.orb[data-hr="rocky"]').click();
+  await page.mouse.move(820, 330);
+  await page.mouse.down();
+  await page.mouse.move(870, 300, { steps: 6 });
+  await page.mouse.up();
+  await openBoard(page);
+  await expect(bodies).toHaveCount(before + 1);
+  await page.locator('#btn-undo').click();
+  await expect(bodies).toHaveCount(before);
+});
+
+test('bàn máy: công cụ chuyên sâu chỉ hiện khi bật', async ({ page }) => {
+  await page.goto('/?notour=1');
+  const app = page.locator('#app');
+  await openBoard(page);
+  await expect(app).toHaveAttribute('data-workspace-mode', 'explorer');
+  await expect(page.locator('#chk-relativity')).toBeHidden();
+  await expect(page.locator('#energy-chart')).toBeHidden();
+  await page.locator('#btn-mode-toggle').click();
+  await expect(app).toHaveAttribute('data-workspace-mode', 'pro');
+  await expect(page.locator('#chk-relativity')).toBeVisible();
+  await expect(page.locator('#energy-chart')).toBeVisible();
+  await page.locator('#btn-mode-toggle').click();
+  await expect(page.locator('#chk-relativity')).toBeHidden();
+});
+
+test('tiếng Anh trọn vẹn, tìm nhanh ra đúng cảnh, đổi lại được', async ({ page }) => {
+  await page.goto('/?notour=1');
+  await openMenuItem(page, '#btn-lang-toggle');
+  await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+  await expect(page.locator('#scene-name')).toHaveText('A small solar system');
+
+  await page.keyboard.press('Control+k');
+  await page.locator('#cmd-input').fill('LIGO');
+  await expect(page.locator('#cmd-list')).toContainText('Two black holes become one');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#cmd-modal')).toBeHidden();
+
+  await openMenuItem(page, '#btn-help');
+  await expect(page.locator('#help-modal')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#help-modal')).toBeHidden();
+
+  await openBoard(page, true);
+  await page.locator('#chk-relativity').click();
+  await expect(page.locator('#toast')).not.toBeEmpty();
+  // Quét cả chữ lẫn nhãn đọc màn hình, trừ tên ngôn ngữ kia
+  const left = await page.evaluate(() => {
+    const out: string[] = [];
+    const walk = document.createTreeWalker(document.getElementById('app')!, NodeFilter.SHOW_TEXT);
+    while (walk.nextNode()) out.push(walk.currentNode.textContent ?? '');
+    document.querySelectorAll('#app *').forEach((el) => {
+      for (const a of ['aria-label', 'title', 'placeholder']) out.push(el.getAttribute(a) ?? '');
     });
-
-    await page.setViewportSize({ width: 1280, height: 800 });
-    await page.goto('/?notour=1');
-
-    const canvas = page.locator('#viewport canvas');
-    await expect(canvas).toBeVisible({ timeout: 15_000 });
-    const box = await canvas.boundingBox();
-    expect(box).not.toBeNull();
-    expect(box!.width).toBeGreaterThan(200);
-    expect(box!.height).toBeGreaterThan(200);
-
-    const overflow = await page.evaluate(
-      () => document.documentElement.scrollWidth <= window.innerWidth + 1
-    );
-    expect(overflow).toBe(true);
-
-    expect(pageErrors).toEqual([]);
-    expect(consoleErrors).toEqual([]);
+    return out.filter((s) => s.trim() && s.trim() !== 'Tiếng Việt');
   });
+  expect(left.filter((s) => VI_ACCENTS.test(s))).toEqual([]);
 
-  test('2. Onboarding Tour 3 bước tự chạy lần đầu và ghi nhớ sau reload', async ({ page }) => {
-    await page.setViewportSize({ width: 1280, height: 800 });
-    await page.goto('/');
-    await page.evaluate(() => localStorage.clear());
-    await page.reload();
+  await page.locator('#btn-close-sidebar').click();
+  await openMenuItem(page, '#btn-lang-toggle');
+  await expect(page.locator('#scene-name')).toHaveText('Hệ mặt trời thu nhỏ');
+});
 
-    const tour = page.locator('#onboarding-tour');
-    await expect(tour).toBeVisible({ timeout: 10_000 });
-    await expect(page.locator('#tour-step-counter')).toContainText('1/3');
+test('chọn một hành tinh, xem trước đường bay, đẩy rồi lùi lại', async ({ page }) => {
+  await page.goto('/?notour=1');
+  await openBoard(page, true);
+  await page.locator('#body-list .body-select-btn').nth(1).click();
+  await expect(page.locator('#body-inspector')).toBeVisible();
+  await expect(page.locator('#insp-kepler-box')).toBeVisible();
+  const preview = page.locator('#insp-hohmann-preview');
+  await preview.click();
+  await expect(preview).toHaveAttribute('aria-pressed', 'true');
+  await page.locator('#insp-hohmann-burn').click();
+  await expect(page.locator('#btn-undo')).toBeEnabled();
+  await page.keyboard.press('Control+z');
+  await expect(page.locator('#btn-redo')).toBeEnabled();
+});
 
-    await page.locator('#tour-next').click();
-    await expect(page.locator('#tour-step-counter')).toContainText('2/3');
+test('thử thách mở bằng phím L, đổi tab, đóng bằng Esc', async ({ page }) => {
+  await page.goto('/?notour=1');
+  await page.keyboard.press('l');
+  await expect(page.locator('#mission-card')).toBeVisible();
+  await page.locator('#mission-tab-2').click();
+  await expect(page.locator('#mission-tab-2')).toHaveAttribute('aria-selected', 'true');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#mission-card')).toBeHidden();
+});
 
-    await page.locator('#tour-next').click();
-    await expect(page.locator('#tour-step-counter')).toContainText('3/3');
-
-    await page.locator('#tour-next').click();
-    await expect(tour).toBeHidden();
-
-    await page.reload();
-    await page.waitForTimeout(800);
-    await expect(tour).toBeHidden();
-  });
-
-  test('3. Chế độ Explorer ↔ Pro Lab ẩn/hiện đúng các control nâng cao', async ({ page }) => {
-    await page.setViewportSize({ width: 1280, height: 800 });
-    await page.goto('/?notour=1');
-
-    const app = page.locator('#app');
-    await expect(app).toHaveAttribute('data-workspace-mode', 'explorer');
-    await expect(page.locator('#explorer-upgrade-banner')).toBeVisible();
-    await expect(page.locator('#chk-relativity')).toBeHidden();
-    await expect(page.locator('#energy-chart')).toBeHidden();
-
-    await page.locator('#btn-mode-toggle').click();
-    await expect(app).toHaveAttribute('data-workspace-mode', 'pro');
-    await expect(page.locator('#explorer-upgrade-banner')).toBeHidden();
-    await expect(page.locator('#chk-relativity')).toBeVisible();
-    await expect(page.locator('#energy-chart')).toBeVisible();
-
-    await page.locator('#btn-mode-toggle').click();
-    await expect(app).toHaveAttribute('data-workspace-mode', 'explorer');
-    await expect(page.locator('#chk-relativity')).toBeHidden();
-  });
-
-  test('4. Song ngữ VI ↔ EN cập nhật DOM, presets và Command Palette', async ({ page }) => {
-    await page.setViewportSize({ width: 1280, height: 800 });
-    await page.goto('/?notour=1');
-
-    await expect(page.locator('html')).toHaveAttribute('lang', 'vi');
-    await expect(page.locator('#preset-list .preset-name').first()).toContainText(
-      'Hệ Mặt Trời Thu Nhỏ'
-    );
-
-    await page.locator('#btn-lang-toggle').click();
-    await expect(page.locator('html')).toHaveAttribute('lang', 'en');
-    await expect(page.locator('#preset-list .preset-name').first()).toContainText(
-      'Mini Solar System'
-    );
-
-    await page.keyboard.press('Control+k');
-    const cmdInput = page.locator('#cmd-input');
-    await expect(cmdInput).toBeVisible();
-    await cmdInput.fill('LIGO');
-    await expect(page.locator('#cmd-list')).toContainText('Binary Black Hole Merger (LIGO)');
-    await page.keyboard.press('Escape');
-    await expect(page.locator('#cmd-modal')).toBeHidden();
-
-    await page.locator('#btn-lang-toggle').click();
-    await expect(page.locator('html')).toHaveAttribute('lang', 'vi');
-    await expect(page.locator('#preset-list .preset-name').first()).toContainText(
-      'Hệ Mặt Trời Thu Nhỏ'
-    );
-  });
-
-  test('5. Core workflow: LIGO preset, Pause/Resume Space, Academy (L) & Help replay tour', async ({
-    page
-  }) => {
-    await page.setViewportSize({ width: 1280, height: 800 });
-    await page.goto('/?notour=1');
-
-    await page.locator('#btn-mode-toggle').click();
-    await page.locator('#preset-list .preset-card', { hasText: 'LIGO' }).click();
-
-    // Pause / Resume qua Space
-    await page.locator('#viewport').click({ position: { x: 400, y: 400 } });
-    const playBtn = page.locator('#btn-play');
-    await expect(playBtn).toHaveAttribute('aria-pressed', 'true');
-    await page.keyboard.press('Space');
-    await expect(playBtn).toHaveAttribute('aria-pressed', 'false');
-    await page.keyboard.press('Space');
-    await expect(playBtn).toHaveAttribute('aria-pressed', 'true');
-
-    // Mở Academy bằng phím L và đổi tab
-    await page.keyboard.press('l');
-    await expect(page.locator('#mission-card')).toBeVisible();
-    await page.locator('#mission-tab-2').click();
-    await expect(page.locator('#mission-tab-2')).toHaveAttribute('aria-selected', 'true');
-
-    // Mở Help bằng nút ? rồi bấm xem lại Tour 3 bước
-    await page.locator('#btn-help').click();
-    await expect(page.locator('#help-modal')).toBeVisible();
-    await page.locator('#btn-restart-tour').click();
-    await expect(page.locator('#help-modal')).toBeHidden();
-    await expect(page.locator('#onboarding-tour')).toBeVisible();
-    await page.keyboard.press('Escape');
-    await expect(page.locator('#onboarding-tour')).toBeHidden();
-  });
-
-  test('6. Mobile responsive 390×844 không tràn ngang và mở/đóng sidebar sạch', async ({ page }) => {
-    await page.setViewportSize({ width: 390, height: 844 });
-    await page.goto('/?notour=1');
-
-    await expect(page.locator('#mobile-telemetry')).toBeVisible();
-    const overflow = await page.evaluate(
-      () => document.documentElement.scrollWidth <= window.innerWidth + 1
-    );
-    expect(overflow).toBe(true);
-
-    const toggle = page.locator('#btn-toggle-sidebar');
-    const sidebar = page.locator('#sidebar');
-    await expect(sidebar).toBeAttached();
-    const initiallyExpanded = await toggle.getAttribute('aria-expanded');
-    await toggle.click();
-    const afterClick = await toggle.getAttribute('aria-expanded');
-    expect(afterClick).not.toBe(initiallyExpanded);
-    await toggle.click();
-    await expect(toggle).toHaveAttribute('aria-expanded', String(initiallyExpanded));
-  });
-
-  test('7. 100% EN native: Help shortcuts, toast & Body List không sót tiếng Việt có dấu', async ({
-    page
-  }) => {
-    const viAccentRegex =
-      /[àáảãạăằắẳẵặâầấẩẫậèéẻẽẹêềếểễệìíỉĩịòóỏõọôồốổỗộơờớởỡợùúủũụưừứửữựỳýỷỹỵđĐ]/;
-
-    await page.setViewportSize({ width: 1280, height: 800 });
-    await page.goto('/?notour=1');
-
-    await page.locator('#btn-lang-toggle').click();
-    await expect(page.locator('html')).toHaveAttribute('lang', 'en');
-
-    // Kiểm tra 15 phím tắt trong Help Modal
-    await page.locator('#btn-help').click();
-    await expect(page.locator('#help-modal')).toBeVisible();
-    const shortcutText = await page.locator('.shortcut-grid').innerText();
-    expect(shortcutText).not.toMatch(viAccentRegex);
-    await page.keyboard.press('Escape');
-    await expect(page.locator('#help-modal')).toBeHidden();
-
-    // Bật Pro Lab & toggle GR 1PN -> kiểm tra toast thuần tiếng Anh
-    await page.locator('#btn-mode-toggle').click();
-    await page.locator('#chk-relativity').check();
-    const toastText = await page.locator('#toast').innerText();
-    expect(toastText.length).toBeGreaterThan(5);
-    expect(toastText).not.toMatch(viAccentRegex);
-
-    // Kiểm tra badge & tooltip trong Body List (CSS text-transform: uppercase hiển thị "STAR")
-    const bodyListText = await page.locator('#body-list').innerText();
-    expect(bodyListText).toMatch(/\bstar\b/i);
-    expect(bodyListText).not.toMatch(viAccentRegex);
-  });
-
-  test('8. Body Inspector + Hohmann Transfer + Undo + Tour Escape Isolation', async ({ page }) => {
-    const pageErrors: string[] = [];
-    const consoleErrors: string[] = [];
-    page.on('pageerror', (err) => pageErrors.push(err.message));
-    page.on('console', (msg) => {
-      if (msg.type() === 'error') consoleErrors.push(msg.text());
+test('các cỡ màn hình: thanh trên không đè nhau, không tràn, bàn máy mở đóng được', async ({ page }) => {
+  await page.goto('/?notour=1');
+  for (const width of [320, 390, 700, 800, 841, 1024, 1241, 1366, 1721]) {
+    await page.setViewportSize({ width, height: 800 });
+    const box = await page.evaluate(() => {
+      const rect = (s: string) => document.querySelector(s)!.getBoundingClientRect();
+      return {
+        markRight: rect('.wordmark').right,
+        actionsLeft: rect('.top-actions').left,
+        actionsRight: rect('.top-actions').right,
+        barRight: rect('.top-bar').right
+      };
     });
-
-    await page.setViewportSize({ width: 1280, height: 800 });
-    await page.goto('/?notour=1');
-
-    await page.locator('#btn-mode-toggle').click();
-
-    // Chọn hành tinh thứ 2 (Ares I / Terra) trong Body List
-    const secondBodyBtn = page.locator('#body-list .body-select-btn').nth(1);
-    await expect(secondBodyBtn).toBeVisible({ timeout: 10_000 });
-    await secondBodyBtn.click();
-
-    await expect(page.locator('#body-inspector')).toBeVisible();
-    await expect(page.locator('#insp-kepler-box')).toBeVisible();
-    await expect(page.locator('#insp-hohmann-box')).toBeVisible();
-
-    // Bật xem trước 3D rồi đốt Δv₁ và hoàn tác (Undo)
-    const previewBtn = page.locator('#insp-hohmann-preview');
-    await previewBtn.click();
-    await expect(previewBtn).toHaveAttribute('aria-pressed', 'true');
-
-    await page.locator('#insp-hohmann-burn').click();
-    const undoBtn = page.locator('#btn-undo');
-    await expect(undoBtn).toBeEnabled();
-    await undoBtn.click();
-
-    // Kiểm tra cô lập phím Escape của Tour (không làm đóng nhầm Mission Card đang mở)
-    await page.keyboard.press('Escape'); // đóng Inspector
-    await expect(page.locator('#body-inspector')).toBeHidden();
-    await page.keyboard.press('l');
-    await expect(page.locator('#mission-card')).toBeVisible();
-    await page.locator('#btn-help').click();
-    await expect(page.locator('#help-modal')).toBeVisible();
-    await page.locator('#btn-restart-tour').click();
-    await expect(page.locator('#onboarding-tour')).toBeVisible();
-    await page.keyboard.press('Escape');
-    await expect(page.locator('#onboarding-tour')).toBeHidden();
-    await expect(page.locator('#mission-card')).toBeVisible();
-
-    expect(pageErrors).toEqual([]);
-    expect(consoleErrors).toEqual([]);
-  });
-
-  test('Thanh trên cùng không đè chữ, không đẩy nút ra ngoài màn hình', async ({ page }) => {
-    await page.setViewportSize({ width: 1280, height: 800 });
-    await page.goto('/?notour=1');
-    for (const width of [320, 390, 700, 800, 841, 1024, 1241, 1366, 1721]) {
-      await page.setViewportSize({ width, height: 800 });
-      const box = await page.evaluate(() => {
-        const rect = (s: string) => document.querySelector(s)!.getBoundingClientRect();
-        const strip = document.querySelector('.telemetry-strip') as HTMLElement;
-        return {
-          brandRight: rect('.brand').right,
-          actionsLeft: rect('.top-actions').left,
-          actionsRight: rect('.top-actions').right,
-          barRight: rect('.top-bar').right,
-          stripCut: strip.scrollWidth - strip.clientWidth
-        };
-      });
-      expect(box.brandRight, `tên app ở ${width}px`).toBeLessThanOrEqual(box.actionsLeft);
-      expect(box.actionsRight, `cụm nút ở ${width}px`).toBeLessThanOrEqual(box.barRight);
-      expect(box.stripCut, `chỉ số đo ở ${width}px`).toBeLessThanOrEqual(1);
-    }
-  });
+    // Dưới 350px tên chỉ còn cho trình đọc màn hình, không vẽ ra nữa
+    if (width >= 350) expect(box.markRight, `tên ở ${width}px`).toBeLessThanOrEqual(box.actionsLeft);
+    expect(box.actionsRight, `cụm nút ở ${width}px`).toBeLessThanOrEqual(box.barRight);
+    expect(await noSideScroll(page), `tràn ngang ở ${width}px`).toBe(true);
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openBoard(page);
+  expect(await noSideScroll(page)).toBe(true);
+  await page.locator('#btn-close-sidebar').click();
+  await expect(page.locator('#btn-toggle-sidebar')).toHaveAttribute('aria-expanded', 'false');
 });

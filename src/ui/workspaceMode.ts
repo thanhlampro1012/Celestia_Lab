@@ -1,7 +1,7 @@
 /**
  * Quản lý chế độ không gian làm việc:
  * - 'explorer': tối giản, thân thiện người mới (ẩn control chuyên sâu có data-pro-only)
- * - 'pro': đầy đủ phòng thí nghiệm vật lý thiên văn (GR 1PN, LIGO 2.5PN, Hohmann Δv, Telemetry, Bookmarks)
+ * - 'pro': đầy đủ phòng thí nghiệm vật lý thiên văn (thêm luật vật lý, chuyển quỹ đạo, số đo)
  */
 
 import { t, type Locale } from '../i18n/translations';

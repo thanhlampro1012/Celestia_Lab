@@ -1,8 +1,8 @@
 /**
- * Xây dựng danh sách lệnh song ngữ VI / EN cho Command Palette (Ctrl+K).
+ * Xây dựng danh sách lệnh song ngữ VI / EN cho ô Tìm nhanh (Ctrl+K).
  */
 
-import { getPresetLocalized, t, type Locale } from '../i18n/translations';
+import { getPresetLocalized, t, type Locale, type TranslationKey } from '../i18n/translations';
 import { CELESTIA_PRESETS } from '../physics/presets';
 import type { RenderQualityTier } from '../render/scene';
 import type { CommandPaletteItem } from '../ui/commandPalette';
@@ -46,14 +46,15 @@ export interface CommandItemsDeps {
 
 export function buildCommandPaletteItems(deps: CommandItemsDeps): CommandPaletteItem[] {
   const locale = deps.getLocale();
-  const en = locale === 'en';
+  const say = (vi: string, en: string): string => (locale === 'en' ? en : vi);
+  const cat = (key: TranslationKey): string => t(key, locale);
   const items: CommandPaletteItem[] = [];
 
   for (const preset of CELESTIA_PRESETS) {
     const loc = getPresetLocalized(preset, locale);
     items.push({
       id: `preset:${preset.id}`,
-      category: t('cmd.catPreset', locale),
+      category: cat('cmd.catPreset'),
       title: loc.name,
       subtitle: loc.tag,
       keywords: `${preset.name} ${loc.description}`,
@@ -64,9 +65,9 @@ export function buildCommandPaletteItems(deps: CommandItemsDeps): CommandPalette
   for (const bm of deps.listBookmarks()) {
     items.push({
       id: `bm:${bm.id}`,
-      category: t('cmd.catBookmark', locale),
-      title: en ? `Load bookmark: ${bm.name}` : `Nạp mốc: ${bm.name}`,
-      subtitle: en ? `${bm.bodyCount} bodies` : `${bm.bodyCount} thiên thể`,
+      category: cat('cmd.catBookmark'),
+      title: say(`Mở "${bm.name}"`, `Open "${bm.name}"`),
+      subtitle: t('side.bmCount', locale, { n: bm.bodyCount }),
       run: () => deps.onLoadBookmark(bm.id, bm.name)
     });
   }
@@ -74,180 +75,155 @@ export function buildCommandPaletteItems(deps: CommandItemsDeps): CommandPalette
   for (const body of deps.listTopBodies()) {
     items.push({
       id: `body:${body.id}`,
-      category: t('cmd.catBody', locale),
-      title: en ? `Fly to ${body.name}` : `Bay tới ${body.name}`,
-      subtitle: `m=${deps.formatBodyMass(body.mass)} • v=${body.speed.toFixed(1)}`,
+      category: cat('cmd.catBody'),
+      title: say(`Bay tới ${body.name}`, `Fly to ${body.name}`),
+      subtitle: t('body.meta', locale, {
+        m: deps.formatBodyMass(body.mass),
+        v: body.speed.toFixed(1)
+      }),
       run: () => deps.onFocusBody(body.id)
     });
   }
 
+  const toggle = (
+    on: boolean,
+    vi: string,
+    en: string,
+    verbs: 'switch' | 'show' = 'switch'
+  ): string =>
+    verbs === 'show'
+      ? say(`${on ? 'Ẩn' : 'Hiện'} ${vi}`, `${on ? 'Hide' : 'Show'} ${en}`)
+      : say(`${on ? 'Tắt' : 'Bật'} ${vi}`, `Turn ${on ? 'off' : 'on'} ${en}`);
+
   const actions: CommandPaletteItem[] = [
     {
-      id: 'act:lang',
-      category: t('cmd.catSystem', locale),
-      title: en ? 'Switch language to Tiếng Việt' : 'Chuyển ngôn ngữ sang English',
-      keywords: 'language ngon ngu english vietnamese vi en',
-      run: () => deps.onToggleLanguage()
-    },
-    {
-      id: 'act:workspace-mode',
-      category: t('cmd.catSystem', locale),
-      title: deps.isProMode()
-        ? en
-          ? 'Switch to Explorer Mode (Simplified)'
-          : 'Chuyển sang chế độ Khám phá (Tối giản)'
-        : en
-          ? 'Switch to Pro Lab Mode (All Physics & Tools)'
-          : 'Bật chế độ Pro Lab (Đầy đủ công cụ)',
-      keywords: 'mode explorer pro lab chuyen che do',
-      run: () => deps.onToggleWorkspaceMode()
-    },
-    {
-      id: 'act:tour',
-      category: t('cmd.catSystem', locale),
-      title: en ? 'Replay 3-Step Onboarding Tour' : 'Xem lại Tour hướng dẫn 3 bước',
-      keywords: 'tour guide help huong dan',
-      run: () => deps.onReplayTour()
-    },
-    {
       id: 'act:play',
-      category: t('cmd.catControl', locale),
-      title: deps.isPlaying()
-        ? en
-          ? 'Pause Simulation'
-          : 'Tạm dừng mô phỏng'
-        : en
-          ? 'Resume Simulation'
-          : 'Chạy tiếp mô phỏng',
+      category: cat('cmd.catControl'),
+      title: cat(deps.isPlaying() ? 'wheel.pause' : 'wheel.play'),
       shortcut: 'Space',
       run: () => deps.onTogglePlay()
     },
     {
       id: 'act:reverse',
-      category: t('cmd.catControl', locale),
+      category: cat('cmd.catControl'),
       title: deps.isReverseTime()
-        ? en
-          ? 'Resume Forward Time'
-          : 'Chuyển thời gian chạy thuận'
-        : en
-          ? 'Enable Symplectic Time Rewind'
-          : 'Bật Tua ngược thời gian (Symplectic)',
+        ? say('Cho thời gian đi tới', 'Run time forward')
+        : say('Quay ngược thời gian', 'Run time backward'),
       shortcut: 'T',
       run: () => deps.onToggleReverse()
     },
     {
       id: 'act:undo',
-      category: t('cmd.catHistory', locale),
-      title: en ? 'Undo Previous State' : 'Hoàn tác trạng thái trước (Undo)',
-      shortcut: 'Ctrl+Z',
+      category: cat('cmd.catHistory'),
+      title: cat('side.undo'),
+      shortcut: 'Ctrl Z',
       run: () => deps.onUndo()
     },
     {
       id: 'act:redo',
-      category: t('cmd.catHistory', locale),
-      title: en ? 'Redo State' : 'Làm lại trạng thái (Redo)',
-      shortcut: 'Ctrl+Y',
+      category: cat('cmd.catHistory'),
+      title: cat('side.redo'),
+      shortcut: 'Ctrl Y',
       run: () => deps.onRedo()
     },
     {
       id: 'act:gr',
-      category: t('cmd.catPhysics', locale),
-      title: en
-        ? `${deps.isRelativityChecked() ? 'Disable' : 'Enable'} GR 1PN Precession`
-        : `${deps.isRelativityChecked() ? 'Tắt' : 'Bật'} Tương đối rộng GR 1PN`,
+      category: cat('cmd.catPhysics'),
+      title: toggle(deps.isRelativityChecked(), 'luật của Einstein', 'Einstein’s rules'),
+      keywords: 'GR relativity tuong doi rong',
       shortcut: 'G',
       run: () => deps.onToggleRelativity()
     },
     {
       id: 'act:gw',
-      category: t('cmd.catPhysics', locale),
-      title: en
-        ? `${deps.isGwChecked() ? 'Disable' : 'Enable'} 2.5PN Gravitational Waves (LIGO)`
-        : `${deps.isGwChecked() ? 'Tắt' : 'Bật'} Sóng hấp dẫn 2.5PN (LIGO Inspiral)`,
+      category: cat('cmd.catPhysics'),
+      title: toggle(deps.isGwChecked(), 'sóng hấp dẫn', 'gravitational waves'),
+      keywords: 'LIGO GW',
       run: () => deps.onToggleGw()
     },
     {
       id: 'act:synodic',
-      category: t('cmd.catDisplay', locale),
-      title: en
-        ? `${deps.isSynodicChecked() ? 'Hide' : 'Show'} Lagrange L1–L5, Hill & Roche 3D`
-        : `${deps.isSynodicChecked() ? 'Ẩn' : 'Hiện'} Điểm Lagrange L1–L5, Hill & Roche 3D`,
+      category: cat('cmd.catDisplay'),
+      title: toggle(deps.isSynodicChecked(), 'các điểm cân bằng', 'the balance points', 'show'),
+      keywords: 'Lagrange L1 L2 L4 L5 Hill Roche',
       run: () => deps.onToggleSynodic()
     },
     {
       id: 'act:corotating',
-      category: t('cmd.catCamera', locale),
-      title: en
-        ? `${deps.isCoRotatingChecked() ? 'Disable' : 'Enable'} Co-Rotating Frame`
-        : `${deps.isCoRotatingChecked() ? 'Tắt' : 'Bật'} Hệ Quy Chiếu Đồng Quay (Co-Rotating)`,
+      category: cat('cmd.catCamera'),
+      title: deps.isCoRotatingChecked()
+        ? say('Thôi xoay cùng hành tinh', 'Stop turning with the planet')
+        : say('Xoay cùng nhịp với hành tinh', 'Turn with the planet'),
       run: () => deps.onToggleCoRotating()
     },
     {
       id: 'act:asteroid',
-      category: t('cmd.catDisplay', locale),
-      title: en
-        ? `${deps.isAsteroidBeltChecked() ? 'Hide' : 'Show'} 3D Asteroid Belt (GPU)`
-        : `${deps.isAsteroidBeltChecked() ? 'Ẩn' : 'Hiện'} Vành đai Tiểu hành tinh 3D (GPU)`,
+      category: cat('cmd.catDisplay'),
+      title: toggle(deps.isAsteroidBeltChecked(), 'vành đai đá', 'the asteroid belt', 'show'),
       run: () => deps.onToggleAsteroidBelt()
     },
-    {
-      id: 'act:quality-eco',
-      category: t('cmd.catGraphics', locale),
-      title: en ? 'Graphics Quality: Eco (Battery / Mobile)' : 'Chất lượng đồ họa: Eco (Tiết kiệm pin / Mobile)',
-      run: () => deps.onSetQualityTier('eco')
-    },
-    {
-      id: 'act:quality-balanced',
-      category: t('cmd.catGraphics', locale),
-      title: en ? 'Graphics Quality: Balanced (60 FPS)' : 'Chất lượng đồ họa: Balanced (Cân bằng 60 FPS)',
-      run: () => deps.onSetQualityTier('balanced')
-    },
-    {
-      id: 'act:quality-ultra',
-      category: t('cmd.catGraphics', locale),
-      title: en
-        ? 'Graphics Quality: Ultra (MSAA 4× + 12k Asteroids)'
-        : 'Chất lượng đồ họa: Ultra (MSAA 4× + 12k tiểu hành tinh)',
-      run: () => deps.onSetQualityTier('ultra')
-    },
-    {
-      id: 'act:csv',
-      category: t('cmd.catStudio', locale),
-      title: en ? 'Export Telemetry as CSV' : 'Xuất dữ liệu Telemetry dạng CSV',
-      run: () => deps.onExportCsv()
-    },
+    ...(
+      [
+        ['eco', 'side.qualityEco'],
+        ['balanced', 'side.qualityBalanced'],
+        ['ultra', 'side.qualityUltra']
+      ] as const
+    ).map(([tier, key]) => ({
+      id: `act:quality-${tier}`,
+      category: cat('cmd.catGraphics'),
+      title: `${cat('side.quality')}: ${cat(key).toLowerCase()}`,
+      keywords: `${tier} quality chat luong`,
+      run: () => deps.onSetQualityTier(tier)
+    })),
     {
       id: 'act:snapshot',
-      category: t('cmd.catStudio', locale),
-      title: en ? 'Capture Clean 3D Snapshot (PNG)' : 'Chụp ảnh khung hình 3D sạch (PNG)',
+      category: cat('cmd.catStudio'),
+      title: cat('top.snapshot'),
+      keywords: 'PNG photo',
       run: () => deps.onSnapshot()
     },
     {
       id: 'act:record',
-      category: t('cmd.catStudio', locale),
-      title: deps.isRecording()
-        ? en
-          ? 'Stop Video Recording'
-          : 'Dừng quay video'
-        : en
-          ? 'Record WebM/MP4 60fps Video (+ Audio)'
-          : 'Quay video WebM/MP4 60fps (+ âm thanh)',
+      category: cat('cmd.catStudio'),
+      title: cat(deps.isRecording() ? 'top.recordStop' : 'top.record'),
+      keywords: 'video film',
       run: () => deps.onToggleRecord()
     },
     {
+      id: 'act:csv',
+      category: cat('cmd.catStudio'),
+      title: cat('side.exportCsv'),
+      run: () => deps.onExportCsv()
+    },
+    {
       id: 'act:zen',
-      category: t('cmd.catCamera', locale),
-      title: deps.isZenMode()
-        ? en
-          ? 'Exit Zen Mode'
-          : 'Thoát chế độ Zen'
-        : en
-          ? 'Enter Zen / Cinema Mode'
-          : 'Bật chế độ Zen / Rạp chiếu',
+      category: cat('cmd.catCamera'),
+      title: cat(deps.isZenMode() ? 'app.exitZen' : 'top.zen'),
       shortcut: 'H',
       run: () => deps.onToggleZen()
+    },
+    {
+      id: 'act:workspace-mode',
+      category: cat('cmd.catSystem'),
+      title: cat(deps.isProMode() ? 'top.modePro' : 'top.modeExplorer'),
+      keywords: 'pro explorer mode',
+      run: () => deps.onToggleWorkspaceMode()
+    },
+    {
+      id: 'act:tour',
+      category: cat('cmd.catSystem'),
+      title: cat('help.replayTour'),
+      keywords: 'tour guide help huong dan',
+      run: () => deps.onReplayTour()
+    },
+    {
+      id: 'act:lang',
+      category: cat('cmd.catSystem'),
+      title: cat('top.langAria'),
+      keywords: 'language ngon ngu english tieng viet vi en',
+      run: () => deps.onToggleLanguage()
     }
   ];
 
-  return [...actions, ...items];
+  return [...items.slice(0, CELESTIA_PRESETS.length), ...actions, ...items.slice(CELESTIA_PRESETS.length)];
 }

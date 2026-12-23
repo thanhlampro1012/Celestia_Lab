@@ -99,14 +99,14 @@ describe('Celestia Lab v4.0 — Astrophysics, Bug Fixes & Interactive Lab', () =
 
     expect(sim.setCircularOrbitAroundDominant('luna')).toBe(true);
 
-    // Nếu chọn đúng Terra (m=2.4, r=1.45), v_rel quanh Terra ≈ sqrt(2.48 / 1.45) ≈ 1.3
+    // Nếu chọn đúng Terra (m=7, r=1.42), v_rel quanh Terra ≈ sqrt(7.06 / 1.42) ≈ 2.2; quanh Helios thì phải là ~3.8
     const relSpeed = Math.hypot(
       luna.velocity.x - terra.velocity.x,
       luna.velocity.y - terra.velocity.y,
       luna.velocity.z - terra.velocity.z
     );
-    expect(relSpeed).toBeGreaterThan(0.9);
-    expect(relSpeed).toBeLessThan(1.8);
+    expect(relSpeed).toBeGreaterThan(1.8);
+    expect(relSpeed).toBeLessThan(2.6);
   });
 
   it('Thuyết Tương Đối Rộng 1PN tạo tiến động cận điểm rõ rệt khác Newton & bảo toàn động lượng', () => {
@@ -330,7 +330,7 @@ describe('Celestia Lab v4.0 — Astrophysics, Bug Fixes & Interactive Lab', () =
     expect(lagrange).toBeDefined();
     expect(lagrange.recommendedScheme).toBe('yoshida4');
     const seeds = lagrange.bodies();
-    expect(seeds.length).toBe(15); // Solis + Jove + JWST-X + 6 L4 + 6 L5
+    expect(seeds.length).toBe(13); // Solis + Jove + JWST + 5 L4 + 5 L5
 
     // Kiểm tra ổn định preset Lagrange L4/L5 (chạy 60 bước không tự va chạm giữa các tiểu hành tinh & JWST-X tồn tại)
     const simLag = new NBodySimulation({
@@ -343,7 +343,7 @@ describe('Celestia Lab v4.0 — Astrophysics, Bug Fixes & Interactive Lab', () =
     for (let i = 0; i < 60; i++) {
       simLag.step(0.05, 4);
     }
-    expect(simLag.bodies.length).toBe(15);
+    expect(simLag.bodies.length).toBe(13);
     expect(simLag.bodies.some((b) => b.id === 'jwst-l2')).toBe(true);
 
     // Kiểm tra parseLabSnapshot từ chối version lạ và không biến null thành 0

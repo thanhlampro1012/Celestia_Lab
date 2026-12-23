@@ -1,17 +1,13 @@
 {
-  "name": "Celestia Lab — 3D Astrophysics Sandbox",
-  "short_name": "Celestia Lab",
-  "description": "Browser-native 3D N-Body astrophysics sandbox with Verlet/Yoshida4, Barnes-Hut Octree, GR 1PN, 2.5PN LIGO gravitational waves & 17 GLSL shaders.",
+  "name": "Celestia Lab",
+  "short_name": "Celestia",
+  "description": "Chín cảnh vũ trụ chạy bằng lực hấp dẫn thật. Quay ngược thời gian, thả thêm hành tinh, xem hai hố đen nhập làm một.",
+  "lang": "vi",
   "start_url": "./",
   "display": "standalone",
-  "background_color": "#040712",
-  "theme_color": "#040712",
+  "background_color": "#050506",
+  "theme_color": "#050506",
   "icons": [
-    {
-      "src": "./favicon.svg",
-      "sizes": "any",
-      "type": "image/svg+xml",
-      "purpose": "any maskable"
-    }
+    { "src": "./favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
   ]
 }

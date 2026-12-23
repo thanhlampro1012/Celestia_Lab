@@ -16,7 +16,7 @@ import {
   createUnitArrowGeometry,
   hashSeed
 } from '../src/render/geometryBuilders';
-import { shouldAutoStartTour } from '../src/ui/onboardingTour';
+import { shouldAutoStartTour } from '../src/ui/firstSteps';
 
 describe('Celestia Lab v5.1 — Modular Render, i18n VI/EN & UX helpers', () => {
   it('từ điển VI và EN khớp 100% keys và không chứa chuỗi rỗng', () => {

@@ -1,5 +1,5 @@
 /**
- * Học Viện Phòng Thí Nghiệm Thiên Văn (Interactive Guided Lab Academy — 5 Nhiệm Vụ + Huy Chương) v5.0.
+ * Năm thử thách và huy chương.
  * Đánh giá live dựa trên số liệu vật lý thực (Keplerian Elements, Habitable Zone, Energy Drift, 2.5PN GW Merger),
  * chống hoàn thành thụ động khi người dùng chưa thao tác và hỗ trợ đặt lại tiến độ.
  */
@@ -51,10 +51,10 @@ const MEDAL_STORAGE_KEY = 'celestia_lab_mission_medals_v5';
 export const LAB_MISSIONS: ReadonlyArray<LabMissionDefinition> = [
   {
     id: 'habitable-engineer',
-    title: 'Kỹ sư Vùng Sự Sống',
-    badge: 'Kepler • HZ',
-    goal: 'Phóng 1 hành tinh mới vào Vùng Sự Sống (vành xanh ngọc) quanh ngôi sao chủ với độ lệch tâm e < 0.22.',
-    hint: 'Bật "Vùng sự sống", bấm phím S rồi kéo ná đặt hành tinh giữa vành xanh ngọc (hoặc bấm "Quỹ đạo tròn" trong Inspector).',
+    title: 'Một thế giới có nước',
+    badge: 'Vùng ở được',
+    goal: 'Thả một hành tinh sao cho nó ở lại trong vành có nước lỏng, bay gần như tròn.',
+    hint: 'Mở cảnh là vành hiện ra. Bắn ngang so với ngôi sao, đừng bắn thẳng vào nó. Nếu đường bay còn méo, bấm vào hành tinh rồi chọn “Bay thành vòng tròn”.',
     recommendedPresetId: 'solar-mini',
     evaluate: (ctx) => {
       const en = ctx.locale === 'en';
@@ -63,8 +63,8 @@ export const LAB_MISSIONS: ReadonlyArray<LabMissionDefinition> = [
         return {
           progress: 0,
           statusText: en
-            ? 'Requires a host star system (e.g. Mini Solar System).'
-            : 'Cần hệ có ngôi sao chủ (vd Hệ Mặt Trời Thu Nhỏ).',
+            ? 'This scene has no host star. Open a scene that has one.'
+            : 'Cảnh này không có ngôi sao chủ. Hãy mở một cảnh có mặt trời.',
           completed: false
         };
       }
@@ -72,16 +72,16 @@ export const LAB_MISSIONS: ReadonlyArray<LabMissionDefinition> = [
         return {
           progress: 0.15,
           statusText: en
-            ? `HZ band: r ∈ [${hz.hzInner.toFixed(1)}, ${hz.hzOuter.toFixed(1)}] — Launch a new planet (S).`
-            : `Vùng HZ: r ∈ [${hz.hzInner.toFixed(1)}, ${hz.hzOuter.toFixed(1)}] — Hãy phóng 1 hành tinh mới (S).`,
+            ? `The ring runs from ${hz.hzInner.toFixed(1)} to ${hz.hzOuter.toFixed(1)} from the star. Add a planet there.`
+            : `Vành nằm cách ngôi sao từ ${hz.hzInner.toFixed(1)} tới ${hz.hzOuter.toFixed(1)}. Thả một hành tinh vào đó.`,
           completed: false
         };
       }
 
       let bestProgress = 0.25;
       let bestStatus = en
-        ? 'New planet is not inside the liquid-water HZ band yet.'
-        : 'Hành tinh mới chưa nằm trong dải nước lỏng HZ.';
+        ? 'Your planet is not in the ring yet.'
+        : 'Hành tinh của bạn chưa vào trong vành.';
       const snap = ctx.snapshot;
       for (let i = 0; i < snap.count; i++) {
         const id = snap.meta[i]?.id;
@@ -99,8 +99,8 @@ export const LAB_MISSIONS: ReadonlyArray<LabMissionDefinition> = [
           return {
             progress: 1,
             statusText: en
-              ? `Success! r = ${elem.distance.toFixed(1)}, e = ${elem.eccentricity.toFixed(3)}`
-              : `Đạt chuẩn! r = ${elem.distance.toFixed(1)}, e = ${elem.eccentricity.toFixed(3)}`,
+              ? `It can hold water. Distance ${elem.distance.toFixed(1)}, stretch ${elem.eccentricity.toFixed(3)}.`
+              : `Ở đây giữ được nước. Cách ngôi sao ${elem.distance.toFixed(1)}, độ dẹt ${elem.eccentricity.toFixed(3)}.`,
             completed: true,
             medal
           };
@@ -110,8 +110,8 @@ export const LAB_MISSIONS: ReadonlyArray<LabMissionDefinition> = [
           if (p > bestProgress) {
             bestProgress = p;
             bestStatus = en
-              ? `Inside HZ (r=${elem.distance.toFixed(1)}), circularize orbit (e=${elem.eccentricity.toFixed(2)} < 0.22).`
-              : `Đã vào HZ (r=${elem.distance.toFixed(1)}), cần làm tròn quỹ đạo (e=${elem.eccentricity.toFixed(2)} < 0.22).`;
+              ? `In the ring, but the path is too stretched: ${elem.eccentricity.toFixed(2)}, it must be under 0.22.`
+              : `Đã ở trong vành nhưng đường bay còn dẹt ${elem.eccentricity.toFixed(2)}, cần dưới 0.22.`;
           }
         } else {
           const distErr = Math.abs(elem.distance - hz.hzOptimal) / Math.max(hz.hzOptimal, 1);
@@ -119,8 +119,8 @@ export const LAB_MISSIONS: ReadonlyArray<LabMissionDefinition> = [
           if (p > bestProgress) {
             bestProgress = p;
             bestStatus = en
-              ? `Distance r = ${elem.distance.toFixed(1)} (target ${hz.hzInner.toFixed(1)}–${hz.hzOuter.toFixed(1)}).`
-              : `Khoảng cách r = ${elem.distance.toFixed(1)} (mục tiêu ${hz.hzInner.toFixed(1)}–${hz.hzOuter.toFixed(1)}).`;
+              ? `It is ${elem.distance.toFixed(1)} from the star. The ring runs from ${hz.hzInner.toFixed(1)} to ${hz.hzOuter.toFixed(1)}.`
+              : `Đang cách ngôi sao ${elem.distance.toFixed(1)}. Vành nằm từ ${hz.hzInner.toFixed(1)} tới ${hz.hzOuter.toFixed(1)}.`;
           }
         }
       }
@@ -129,10 +129,10 @@ export const LAB_MISSIONS: ReadonlyArray<LabMissionDefinition> = [
   },
   {
     id: 'gravity-slingshot',
-    title: 'Đạt Vận Tốc Thoát Ly',
-    badge: 'Hyperbolic',
-    goal: 'Phóng, đốt động cơ Δv hoặc tăng tốc 1 thiên thể đạt quỹ đạo Hyperbolic (e > 1.05 và v > v_esc).',
-    hint: 'Click 1 hành tinh rồi bấm đốt Prograde / "×1.25 Tăng", hoặc bấm S kéo ná mạnh tới khi quỹ đạo chuyển sang vàng (Escape).',
+    title: 'Đi không trở lại',
+    badge: 'Tốc độ thoát',
+    goal: 'Làm cho một vật bay đủ nhanh để rời hệ này mãi mãi.',
+    hint: 'Bấm vào một hành tinh rồi chọn “Đẩy thêm” vài lần. Hoặc thả một hòn đá và kéo ra sau thật xa.',
     recommendedPresetId: 'solar-mini',
     evaluate: (ctx) => {
       const en = ctx.locale === 'en';
@@ -141,8 +141,8 @@ export const LAB_MISSIONS: ReadonlyArray<LabMissionDefinition> = [
         return {
           progress: 0,
           statusText: en
-            ? 'Switch to a system with ≤ 100 bodies to measure escape orbits.'
-            : 'Chuyển sang hệ ≤ 100 thiên thể để đo quỹ đạo thoát ly.',
+            ? 'This scene is too crowded to judge. Try one with fewer bodies.'
+            : 'Cảnh này đông quá, khó xét. Hãy thử cảnh ít vật hơn.',
           completed: false
         };
       }
@@ -153,8 +153,8 @@ export const LAB_MISSIONS: ReadonlyArray<LabMissionDefinition> = [
         return {
           progress: 0.08,
           statusText: en
-            ? 'Launch a body (S), boost velocity, or burn Δv in Inspector.'
-            : 'Hãy phóng thiên thể (S) hoặc tăng tốc / đốt động cơ Δv trong Inspector.',
+            ? 'Add a body, or push one that is already here.'
+            : 'Thả một vật vào, hoặc đẩy một vật đang có.',
           completed: false
         };
       }
@@ -177,8 +177,8 @@ export const LAB_MISSIONS: ReadonlyArray<LabMissionDefinition> = [
           return {
             progress: 1,
             statusText: en
-              ? `${bodyLabel} exceeded escape velocity (e = ${elem.eccentricity.toFixed(2)})!`
-              : `${bodyLabel} đã vượt vận tốc thoát ly (e = ${elem.eccentricity.toFixed(2)})!`,
+              ? `${bodyLabel} is leaving and will not come back.`
+              : `${bodyLabel} đang đi và sẽ không quay lại.`,
             completed: true,
             medal
           };
@@ -189,21 +189,21 @@ export const LAB_MISSIONS: ReadonlyArray<LabMissionDefinition> = [
         statusText:
           bestE > 0
             ? en
-              ? `Highest: ${bestName} (e = ${bestE.toFixed(2)} / target > 1.05)`
-              : `Cao nhất: ${bestName} (e = ${bestE.toFixed(2)} / mục tiêu > 1.05)`
+              ? `${bestName} is the closest to leaving, at ${Math.min(99, Math.round((bestE / 1.05) * 100))}%.`
+              : `${bestName} gần thoát ra nhất, được ${Math.min(99, Math.round((bestE / 1.05) * 100))}%.`
             : en
-              ? 'Launch or boost a planet.'
-              : 'Hãy phóng hoặc tăng tốc 1 hành tinh.',
+              ? 'Add or push a planet.'
+              : 'Thả hoặc đẩy một hành tinh.',
         completed: false
       };
     }
   },
   {
     id: 'symplectic-rewind',
-    title: 'Thuận Nghịch Symplectic',
-    badge: 'Yoshida 4',
-    goal: 'Chuyển sang Yoshida Bậc 4, bật Tua ngược (T) liên tục ≥ 1.5s với trôi năng lượng |ΔE| < 0.15%.',
-    hint: 'Chọn kịch bản "Bài toán 3 Vật (Số 8)", bật "Yoshida Bậc 4" rồi bấm phím T để quan sát quỹ đạo lùi mượt mà.',
+    title: 'Quay ngược thời gian',
+    badge: 'Đi rồi về',
+    goal: 'Cho vũ điệu số tám chạy ngược một giây rưỡi mà gần như không sai lệch.',
+    hint: 'Mở cảnh, chọn “Yoshida bậc 4” trong Bàn máy, rồi kéo bánh xe thời gian sang trái.',
     recommendedPresetId: 'figure-eight',
     evaluate: (ctx) => {
       const en = ctx.locale === 'en';
@@ -213,8 +213,8 @@ export const LAB_MISSIONS: ReadonlyArray<LabMissionDefinition> = [
         return {
           progress: 0.1,
           statusText: en
-            ? 'Step 1: Switch the integrator to "Yoshida 4th".'
-            : 'Bước 1: Chuyển bộ tích phân sang "Yoshida Bậc 4".',
+            ? 'First choose “Yoshida 4th order” in Controls.'
+            : 'Trước hết chọn “Yoshida bậc 4” trong Bàn máy.',
           completed: false
         };
       }
@@ -222,8 +222,8 @@ export const LAB_MISSIONS: ReadonlyArray<LabMissionDefinition> = [
         return {
           progress: 0.25,
           statusText: en
-            ? 'Waiting for energy drift ΔE diagnostics from the physics engine...'
-            : 'Đang chờ số liệu chuẩn đoán năng lượng ΔE từ động cơ vật lý...',
+            ? 'Waiting for the first readings.'
+            : 'Đang chờ số đo đầu tiên.',
           completed: false
         };
       }
@@ -232,8 +232,8 @@ export const LAB_MISSIONS: ReadonlyArray<LabMissionDefinition> = [
         return {
           progress: 0.35,
           statusText: en
-            ? `Yoshida 4 active (|ΔE|=${drift.toFixed(3)}%). Step 2: Press Rewind (T).`
-            : `Đã bật Yoshida 4 (|ΔE|=${drift.toFixed(3)}%). Bước 2: Bấm Tua ngược (T).`,
+            ? `Good, the error is ${drift.toFixed(3)}%. Now turn time backward.`
+            : `Tốt, đang lệch ${drift.toFixed(3)}%. Giờ cho thời gian quay ngược.`,
           completed: false
         };
       }
@@ -241,8 +241,8 @@ export const LAB_MISSIONS: ReadonlyArray<LabMissionDefinition> = [
         return {
           progress: Math.min(0.95, 0.4 + (ctx.reverseYoshidaStableSec / 1.5) * 0.55),
           statusText: en
-            ? `Paused (${ctx.reverseYoshidaStableSec.toFixed(1)}s / 1.5s) — Press Space to continue rewinding.`
-            : `Đang tạm dừng (${ctx.reverseYoshidaStableSec.toFixed(1)}s / 1.5s) — Bấm Space để tiếp tục tua ngược.`,
+            ? `${ctx.reverseYoshidaStableSec.toFixed(1)} of 1.5 seconds. Time is held still, let it run.`
+            : `Được ${ctx.reverseYoshidaStableSec.toFixed(1)} trên 1.5 giây. Thời gian đang đứng, cho nó chạy tiếp nhé.`,
           completed: false
         };
       }
@@ -253,8 +253,8 @@ export const LAB_MISSIONS: ReadonlyArray<LabMissionDefinition> = [
         return {
           progress: 1,
           statusText: en
-            ? `Verified! Yoshida 4 rewind stable with |ΔE| = ${drift.toFixed(4)}%.`
-            : `Hoàn hảo! Tua ngược Yoshida 4 ổn định với |ΔE| = ${drift.toFixed(4)}%.`,
+            ? `It went back along the same path. The error is only ${drift.toFixed(4)}%.`
+            : `Nó về đúng đường cũ, chỉ lệch ${drift.toFixed(4)}%.`,
           completed: true,
           medal
         };
@@ -262,18 +262,18 @@ export const LAB_MISSIONS: ReadonlyArray<LabMissionDefinition> = [
       return {
         progress: p,
         statusText: en
-          ? `Checking rewind stability: ${ctx.reverseYoshidaStableSec.toFixed(1)}s / 1.5s (|ΔE|=${drift.toFixed(3)}%).`
-          : `Đang kiểm chứng tua ngược: ${ctx.reverseYoshidaStableSec.toFixed(1)}s / 1.5s (|ΔE|=${drift.toFixed(3)}%).`,
+          ? `Going back: ${ctx.reverseYoshidaStableSec.toFixed(1)} of 1.5 seconds, error ${drift.toFixed(3)}%.`
+          : `Đang quay ngược: ${ctx.reverseYoshidaStableSec.toFixed(1)} trên 1.5 giây, lệch ${drift.toFixed(3)}%.`,
         completed: false
       };
     }
   },
   {
     id: 'extreme-astrophysics',
-    title: 'Thiên Văn Cực Hạn',
-    badge: 'TDE • GR',
-    goal: 'Bật Tương đối rộng (GR 1PN) hoặc Roche TDE và kích hoạt/chứng kiến 1 sự kiện TDE, Siêu tân tinh hoặc Sụp Hố đen.',
-    hint: 'Chọn kịch bản "Xé Toạc Thủy Triều (TDE)" hoặc mở Body Inspector bấm "Siêu tân tinh" / "Sụp Hố đen".',
+    title: 'Quá gần rồi',
+    badge: 'Xé và nổ',
+    goal: 'Thấy một thế giới bị hố đen xé ra, cho một ngôi sao nổ, hoặc ép một vật thành hố đen.',
+    hint: 'Mở cảnh rồi chờ. Hoặc bấm vào một vật bất kỳ và chọn “Cho nổ”.',
     recommendedPresetId: 'tidal-disruption',
     evaluate: (ctx) => {
       const en = ctx.locale === 'en';
@@ -297,8 +297,8 @@ export const LAB_MISSIONS: ReadonlyArray<LabMissionDefinition> = [
         return {
           progress: 1,
           statusText: en
-            ? 'Recorded an extreme-gravity astrophysical event!'
-            : 'Đã ghi nhận sự kiện thiên văn cực hạn dưới trường hấp dẫn mạnh!',
+            ? 'You saw it happen.'
+            : 'Bạn vừa tận mắt thấy nó.',
           completed: true,
           medal
         };
@@ -307,8 +307,8 @@ export const LAB_MISSIONS: ReadonlyArray<LabMissionDefinition> = [
         return {
           progress: 0.55,
           statusText: en
-            ? 'GR/TDE active — Wait for a tidal disruption or trigger Supernova/Black Hole collapse.'
-            : 'Đã bật GR/TDE — Hãy chờ Xé toạc Thủy triều hoặc kích hoạt Supernova/Sụp Hố đen.',
+            ? 'The rules are on. Wait, or make something explode.'
+            : 'Luật đã bật. Chờ thêm, hoặc cho một vật nổ.',
           completed: false
         };
       }
@@ -316,26 +316,26 @@ export const LAB_MISSIONS: ReadonlyArray<LabMissionDefinition> = [
         return {
           progress: 0.55,
           statusText: en
-            ? 'Event observed — Enable "GR 1PN Precession" or "Roche Tidal TDE".'
-            : 'Đã có sự kiện nổ/sụp — Hãy bật công tắc "Tương đối rộng (GR)" hoặc "Xé thủy triều (Roche)".',
+            ? 'Something happened. Now turn on Einstein’s rules or tearing in Controls.'
+            : 'Có chuyện xảy ra rồi. Giờ bật luật Einstein hoặc luật xé trong Bàn máy.',
           completed: false
         };
       }
       return {
         progress: 0.1,
         statusText: en
-          ? 'Enable GR/Roche or load the "Tidal Disruption (TDE)" preset.'
-          : 'Bật công tắc GR/Roche hoặc mở kịch bản "Xé Toạc Thủy Triều (TDE)".',
+          ? 'Open the scene, or turn on Einstein’s rules in Controls.'
+          : 'Mở cảnh để thử, hoặc bật luật Einstein trong Bàn máy.',
         completed: false
       };
     }
   },
   {
     id: 'ligo-gw-hunter',
-    title: 'Thợ Săn Sóng Hấp Dẫn',
-    badge: 'LIGO • 2.5PN',
-    goal: 'Bật Sóng hấp dẫn 2.5PN và ghi nhận vụ sáp nhập Hố đen đôi (Merger Chirp) làm gợn sóng lưới không-thời gian.',
-    hint: 'Mở kịch bản "Sáp Nhập Hố Đen Đôi (LIGO)", bật Lưới không-thời gian & Âm thanh 3D để nghe tiếng chirp và xem sóng tứ cực lan tỏa.',
+    title: 'Nghe hai hố đen nhập một',
+    badge: 'Sóng hấp dẫn',
+    goal: 'Xem hai hố đen xoáy lại rồi nhập làm một.',
+    hint: 'Mở cảnh, bật tiếng và chờ những vòng cuối.',
     recommendedPresetId: 'binary-black-hole-merger',
     evaluate: (ctx) => {
       const en = ctx.locale === 'en';
@@ -348,8 +348,8 @@ export const LAB_MISSIONS: ReadonlyArray<LabMissionDefinition> = [
         return {
           progress: 1,
           statusText: en
-            ? 'Captured LIGO chirp & ringdown from binary black hole merger!'
-            : 'Bắt trọn tín hiệu LIGO Chirp & Ringdown từ vụ sáp nhập Hố đen đôi!',
+            ? 'You caught the moment they became one.'
+            : 'Bạn bắt được đúng lúc chúng nhập làm một.',
           completed: true,
           medal
         };
@@ -361,19 +361,19 @@ export const LAB_MISSIONS: ReadonlyArray<LabMissionDefinition> = [
           statusText:
             gwAmp > 0.08
               ? en
-                ? `Receiving GW strain (h = ${gwAmp.toFixed(2)}) — waiting for merger chirp!`
-                : `Đang thu tín hiệu sóng hấp dẫn (biên độ h = ${gwAmp.toFixed(2)}) — chờ 2 Hố đen xoắn ốc sáp nhập!`
+                ? `The waves are growing, now at ${gwAmp.toFixed(2)}. Not long left.`
+                : `Sóng đang mạnh dần, tới ${gwAmp.toFixed(2)} rồi. Sắp tới lúc.`
               : en
-                ? '2.5PN GW enabled — Load "Binary Black Hole Merger (LIGO)" or place two black holes close together.'
-                : 'Đã bật 2.5PN GW — Hãy mở kịch bản "Sáp Nhập Hố Đen Đôi (LIGO)" hoặc đặt 2 Hố đen gần nhau.',
+                ? 'Waves are on. Open the scene, or put two black holes close together.'
+                : 'Đã có sóng. Mở cảnh để thử, hoặc đặt hai hố đen gần nhau.',
           completed: false
         };
       }
       return {
         progress: 0.1,
         statusText: en
-          ? 'Enable "2.5PN Grav. Waves" or load "Binary Black Hole Merger (LIGO)".'
-          : 'Bật công tắc "Sóng hấp dẫn (2.5PN)" hoặc mở kịch bản "Sáp Nhập Hố Đen Đôi (LIGO)".',
+          ? 'Open the scene, or turn on gravitational waves in Controls.'
+          : 'Mở cảnh để thử, hoặc bật sóng hấp dẫn trong Bàn máy.',
         completed: false
       };
     }

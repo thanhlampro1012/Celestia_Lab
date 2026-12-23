@@ -17,7 +17,6 @@ export interface BookmarkRenderDeps {
 
 export function renderBookmarksListUi(deps: BookmarkRenderDeps): void {
   const locale = deps.getLocale();
-  const en = locale === 'en';
   const entries = deps.bookmarkStore.list();
   deps.bookmarkListEl.replaceChildren();
   deps.bookmarkListEl.classList.toggle('hidden', entries.length === 0);
@@ -32,7 +31,7 @@ export function renderBookmarksListUi(deps: BookmarkRenderDeps): void {
     const title = document.createElement('strong');
     title.textContent = bm.name;
     const sub = document.createElement('span');
-    sub.textContent = en ? `${bm.bodyCount} bodies` : `${bm.bodyCount} vật`;
+    sub.textContent = t('side.bmCount', locale, { n: bm.bodyCount });
     loadBtn.append(title, sub);
     loadBtn.addEventListener('click', () => deps.onLoad(bm.id, bm.name));
 
