@@ -67,7 +67,7 @@ export class TimeWheel {
     this.root.addEventListener('pointermove', this.onMove);
     this.root.addEventListener('pointerup', this.onUp);
     this.root.addEventListener('pointercancel', this.onUp);
-    this.root.addEventListener('dblclick', () => this.request(1));
+    this.root.addEventListener('dblclick', this.onDblClick);
     this.root.addEventListener('keydown', this.onKey);
     this.resize();
     this.sync();
@@ -109,7 +109,17 @@ export class TimeWheel {
 
   public dispose(): void {
     this.ro.disconnect();
+    this.root.removeEventListener('pointerdown', this.onDown);
+    this.root.removeEventListener('pointermove', this.onMove);
+    this.root.removeEventListener('pointerup', this.onUp);
+    this.root.removeEventListener('pointercancel', this.onUp);
+    this.root.removeEventListener('dblclick', this.onDblClick);
+    this.root.removeEventListener('keydown', this.onKey);
   }
+
+  private onDblClick = (): void => {
+    this.request(1);
+  };
 
   private request(rate: number): void {
     this.setRate(rate);

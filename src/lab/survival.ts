@@ -17,6 +17,10 @@ interface Tracked {
   lastY: number;
   lastZ: number;
   has: boolean;
+  hasRefNormal: boolean;
+  refNx: number;
+  refNy: number;
+  refNz: number;
   angle: number;
   best: number;
   told: number;
@@ -62,6 +66,10 @@ export class SurvivalTracker {
       lastY: 0,
       lastZ: 0,
       has: false,
+      hasRefNormal: false,
+      refNx: 0,
+      refNy: 1,
+      refNz: 0,
       angle: 0,
       best: 0,
       told: 0,
@@ -105,16 +113,26 @@ export class SurvivalTracker {
         const cx = t.lastY * z - t.lastZ * y;
         const cy = t.lastZ * x - t.lastX * z;
         const cz = t.lastX * y - t.lastY * x;
+        const cLen = Math.hypot(cx, cy, cz);
         const dot = (t.lastX * x + t.lastY * y + t.lastZ * z) / (lr * r);
-        const step = Math.atan2(Math.hypot(cx, cy, cz) / (lr * r), dot);
-        // Chiều quay: theo thành phần thẳng đứng của mặt phẳng bay.
-        t.angle += (cy >= 0 ? 1 : -1) * step;
+        const step = Math.atan2(cLen / (lr * r), dot);
+        if (cLen > 1e-6) {
+          if (!t.hasRefNormal) {
+            t.refNx = cx / cLen;
+            t.refNy = cy / cLen;
+            t.refNz = cz / cLen;
+            t.hasRefNormal = true;
+          }
+          // Chiếu theo pháp tuyến mặt phẳng quỹ đạo ban đầu (đúng cho cả quỹ đạo nghiêng/cực và tua ngược).
+          const proj = cx * t.refNx + cy * t.refNy + cz * t.refNz;
+          t.angle += (proj >= 0 ? 1 : -1) * step;
+        }
       }
       t.has = true;
       t.lastX = x;
       t.lastY = y;
       t.lastZ = z;
-      t.best = Math.max(t.best, Math.abs(t.angle) / (Math.PI * 2));
+      t.best = Math.max(t.best, t.angle / (Math.PI * 2));
 
       const laps = Math.floor(t.best);
       if (laps > t.told) {

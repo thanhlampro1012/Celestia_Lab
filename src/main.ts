@@ -1453,6 +1453,7 @@ function syncClock(): void {
   timeWheel.setRate(rate);
   rateTextEl.textContent = describeRate(rate);
   btnPlay.dataset.playing = String(isPlaying);
+  btnPlay.setAttribute('aria-pressed', String(isPlaying));
   const iconSlot = btnPlay.querySelector('.icon-slot');
   if (iconSlot) iconSlot.innerHTML = isPlaying ? ICONS.pause : ICONS.play;
   playLabelEl.textContent = t(isPlaying ? 'wheel.pause' : 'wheel.play', currentLocale);
@@ -1468,7 +1469,10 @@ function setRate(rate: number): void {
     timeScale = Math.abs(rate);
     reverseTime = rate < 0;
   }
-  if (reverseTime !== wasBack) stepAccumulator = 0;
+  if (reverseTime !== wasBack) {
+    stepAccumulator = 0;
+    lastRadialSignByBody.clear();
+  }
   if (!reverseTime) reverseYoshidaStableSec = 0;
   syncClock();
   if (rate < 0) {
@@ -1551,7 +1555,9 @@ function toggleVideoRecording(): void {
       const link = document.createElement('a');
       link.href = url;
       link.download = `celestia-lab-${activePresetId ?? 'custom'}.${ext}`;
+      document.body.appendChild(link);
       link.click();
+      link.remove();
       window.setTimeout(() => URL.revokeObjectURL(url), 4000);
       showToast(
         t('toast.recSaved', currentLocale, {
@@ -2420,6 +2426,12 @@ window.addEventListener('hashchange', () => {
   const nextShared = decodeSystemFromHash(window.location.hash);
   if (nextShared) {
     loadSharedSystem(nextShared);
+  } else if (window.location.hash.startsWith('#sys=')) {
+    showToast(
+      currentLocale === 'en'
+        ? 'Shared system link is invalid or corrupted.'
+        : 'Đường dẫn hệ sao chia sẻ không hợp lệ hoặc bị hỏng.'
+    );
   } else if (window.location.hash === '' && lastSharedSystem !== null) {
     loadPreset(CELESTIA_PRESETS[0].id);
   }
@@ -2588,6 +2600,10 @@ function tellSmallThings(snap: EngineSnapshot, now: number): void {
 
 function animate(now: number): void {
   mainRafId = requestAnimationFrame(animate);
+  if (document.hidden) {
+    lastFrame = now;
+    return;
+  }
   const rawDt = Math.max(0, Math.min(0.05, (now - lastFrame) / 1000));
   lastFrame = now;
 
@@ -2724,8 +2740,9 @@ function animate(now: number): void {
         const vy = latest.velocities[i3 + 1] - svy;
         const vz = latest.velocities[i3 + 2] - svz;
         const vr = rx * vx + ry * vy + rz * vz;
+        const effVr = (reverseTime ? -1 : 1) * vr;
         const prev = lastRadialSignByBody.get(id);
-        if (prev !== undefined && prev < 0 && vr >= 0) {
+        if (prev !== undefined && prev < 0 && effVr >= 0) {
           const pan = scene.projectWorldToStereoPan({
             x: latest.positions[i3],
             y: latest.positions[i3 + 1],
@@ -2733,7 +2750,7 @@ function animate(now: number): void {
           });
           audio.playResonanceChime(i, pan);
         }
-        lastRadialSignByBody.set(id, vr);
+        lastRadialSignByBody.set(id, effVr);
       }
     }
   }
